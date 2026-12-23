@@ -1,0 +1,21 @@
+<!doctype html><title>Fixture</title>
+<h1>Products</h1>
+<label for="name">Group name</label><input id="name">
+<label for="kind">Kind</label><select id="kind"><option>All</option><option>Food</option></select>
+<button id="search">Search</button><button disabled>Locked</button>
+<button id="covered" style="position:absolute;left:600px;top:10px">Covered</button>
+<div style="position:absolute;left:590px;top:0;width:120px;height:50px;background:#eee">cover</div>
+<button id="boom">Boom</button><a href="http://blocked.test/x">Out</a>
+<button id="far" style="position:absolute;right:4px;bottom:4px" onclick="who.textContent='far clicked'">Far corner</button>
+<ul id="list"></ul><p id="who"></p><p id="secret"></p>
+<script>
+if (location.search.includes('slow=1')) { document.body.innerHTML = '<p>Starting</p>'; setTimeout(() => { document.body.innerHTML = '<h1>Drawn late</h1><button>Go</button>'; }, 1500); }
+if (window.who) who.textContent = 'cookie:' + (document.cookie || 'none');
+const load = async (name) => {
+  const r = await fetch('/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ operationName: 'Products', query: 'query Products { products }', variables: { name } }) }).then((x) => x.json(), (e) => ({ errors: [{ message: String(e) }] }));
+  list.innerHTML = r.errors ? '<li>Failed: ' + r.errors[0].message + '</li>' : r.data.products.length ? r.data.products.map((p) => '<li>' + p + '</li>').join('') : '<li>No products</li>';
+};
+if (window.search) search.onclick = () => load(document.getElementById('name').value);
+if (window.boom) boom.onclick = () => { throw new Error('boom happened'); };
+if (!location.search.includes('slow=1')) load('');
+</script>

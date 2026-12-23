@@ -1,0 +1,533 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { parseCsv } from '../src/app/csv.mjs';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const PORT = 9371;
+const home = mkdtempSync(join(tmpdir(), 'pair-day-'));
+const env = { ...process.env, PAIR_HOME: home, PAIR_HIDDEN: '1' };
+delete env.ELECTRON_RUN_AS_NODE;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let app;
+let web;
+let base;
+let ui;
+
+const targets = () => fetch(`http://127.0.0.1:${PORT}/json/list`).then((r) => r.json()).catch(() => []);
+async function until(what, fn, ms = 10_000) {
+  const end = Date.now() + ms;
+  let v;
+  while (Date.now() < end) {
+    v = await fn();
+    if (v) return v;
+    await sleep(100);
+  }
+  assert.fail(`timed out: ${what}`);
+}
+async function attach(re, raw = false) {
+  const t = await until(`page ${re}`, async () => (await targets()).find((x) => re.test(x.url)), 20_000);
+  const ws = new WebSocket(t.webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+  let n = 0;
+  const waiting = new Map();
+  ws.onmessage = (e) => waiting.get(JSON.parse(e.data).id)?.(JSON.parse(e.data).result);
+  if (raw)
+    return (method, params) =>
+      new Promise((r) => {
+        waiting.set(++n, r);
+        ws.send(JSON.stringify({ id: n, method, params }));
+      });
+  return (expression) =>
+    new Promise((resolve, reject) => {
+      waiting.set(++n, (r) => (r.exceptionDetails ? reject(new Error(r.exceptionDetails.exception?.description)) : resolve(r.result.value)));
+      ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } }));
+    });
+}
+const cmd = (name, args = {}) => ui(`pair.cmd(${JSON.stringify(name)}, ${JSON.stringify(args)})`);
+const state = () => ui('state');
+const open = async (path) => {
+  await cmd('new');
+  await cmd('go', { url: `${base}${path}` });
+  return until(path, async () => (await state()).tabs.find((t) => t.url.endsWith(path) && t.title === `Page ${path}`));
+};
+async function start() {
+  app = spawn(createRequire(import.meta.url)('electron'), [ROOT, `--remote-debugging-port=${PORT}`, '--use-mock-keychain', ...(process.env.CI ? ['--no-sandbox'] : [])], { env, stdio: 'ignore' });
+  ui = await attach(/ui\/index\.html/);
+  await until('first state', () => ui("typeof state !== 'undefined' && !!state"));
+}
+const stop = async () => {
+  const gone = new Promise((r) => app.once('exit', r));
+  app.kill();
+  await gone;
+};
+
+before(async () => {
+  const built = await build({ stdin: { contents: `import { createRoot } from 'react-dom/client'; import { createElement } from 'react'; function Counter() { return createElement('button', null, 'n'); } createRoot(document.getElementById('r')).render(createElement(Counter));`, resolveDir: ROOT }, bundle: true, write: false, define: { 'process.env.NODE_ENV': '"development"' } });
+  const reactApp = built.outputFiles[0].text;
+  web = createServer((q, r) => {
+    if (q.url === '/file') return r.writeHead(200, { 'content-disposition': 'attachment; filename="report.csv"' }).end('a,b');
+    if (q.url === '/data.json') return r.writeHead(200, { 'content-type': 'application/json' }).end('{"orders":[{"id":7}]}');
+    if (q.url.startsWith('/api/items')) return r.writeHead(200, { 'content-type': 'application/json' }).end('{"items":[{"id":1}],"total":1}');
+    r.setHeader('content-type', 'text/html');
+    if (q.url === '/article') return r.end(`<title>Page /article</title><nav>MENU</nav><article><h1>Rice</h1>${'<p>' + 'Rice grows in wet fields. '.repeat(20) + '</p><p onclick="x()">Second <a href="javascript:alert(1)">bad</a></p>'}</article>`);
+    if (q.url === '/react.js') return r.writeHead(200, { 'content-type': 'text/javascript' }).end(reactApp);
+    if (q.url === '/react') return r.end('<title>Page /react</title><div id="r"></div><script src="/react.js"></script>');
+    if (q.url === '/releases') return r.end(JSON.stringify(['v0.0.1', 'v99.1.0', 'v99.0.9', 'nightly'].map((tag_name) => ({ tag_name, assets: [{}] })).concat({ tag_name: 'v100.0.0', draft: true, assets: [{}] })));
+    if (q.url === '/form') return r.end('<title>Page /form</title><label>Name <input id="name"></label><label><input type="checkbox"> Agree</label><button onclick="this.nextElementSibling.textContent = `Hi ${document.getElementById(String.fromCharCode(110,97,109,101)).value} ${document.querySelector(String.fromCharCode(91)+`type=checkbox]`).checked}`">Save</button><p id="out"></p>');
+    if (q.url === '/login') return r.end('<title>Page /login</title><form action="/home"><input type="email"><input type="password"><button>Sign in</button></form>');
+    r.end(`<meta name="viewport" content="width=device-width"><title>Page ${q.url}</title><h1>needle ${q.url} needle</h1><input id="name">`);
+  });
+  await new Promise((r) => web.listen(0, r));
+  env.PAIR_RELEASES = `http://localhost:${web.address().port}/releases`;
+  base = `http://site.localhost:${web.address().port}`;
+  writeFileSync(join(home, 'config.mjs'), `export default { agentHosts: ['localhost'], downloadsDir: ${JSON.stringify(join(home, 'downloads'))}, shotsDir: ${JSON.stringify(join(home, 'shots'))} }`);
+  writeFileSync(join(home, 'adblock.json'), '{"on":false}');
+  const danger = Buffer.alloc(8);
+  danger.writeDoubleLE(createHash('sha256').update('bad.localhost').digest().readUIntBE(0, 6));
+  writeFileSync(join(home, 'dangerous-hosts.bin'), danger);
+  await start();
+});
+after(async () => {
+  await stop();
+  web.close();
+  const crashes = existsSync(join(home, 'errors.log')) ? readFileSync(join(home, 'errors.log'), 'utf8') : '';
+  rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  assert.equal(crashes, '');
+});
+
+test('web pages get the full width and nothing is recorded', async () => {
+  await open('/a');
+  const page = await attach(/site\.localhost.*\/a$/);
+  await page(`fetch('/x').then(() => console.error('secret'))`);
+  await sleep(500);
+  assert.equal(await ui(`getComputedStyle(document.querySelector('aside')).display`), 'none');
+  assert.equal((await state()).errors.length, 0);
+});
+
+test('agents see dev tabs but not other sites the user has open', async () => {
+  const c = new Client({ name: 'claude-code', version: '1' });
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'src/mcp/server.mjs')], env }));
+  const list = JSON.parse((await c.callTool({ name: 'tabs', arguments: {} })).content[0].text);
+  assert.equal(list.tabs.length, 0);
+  const direct = await c.callTool({ name: 'snapshot', arguments: { tab: 'active' } });
+  assert.ok(direct.isError);
+  assert.doesNotMatch(direct.content[0].text, /needle/);
+  await c.close();
+});
+
+test('bookmarks, history suggestions and find in page', async () => {
+  await cmd('bookmark');
+  await until('star', async () => (await state()).starred);
+  assert.match((await cmd('suggest', { text: 'page /a' }))[0].url, /\/a$/);
+  await ui(`window.pair.on('found', (f) => (window.hits = f.of))`);
+  await cmd('find', { text: 'needle' });
+  await until('two matches', () => ui('window.hits === 2'));
+  await cmd('find');
+});
+
+test('idle tabs sleep, typed-in tabs do not, and a click wakes them with history', async () => {
+  const a = (await state()).tabs.find((t) => t.url.endsWith('/a'));
+  await cmd('go', { url: `${base}/a2` });
+  await until('/a2', async () => (await state()).tabs.find((t) => t.title === 'Page /a2'));
+  await open('/b');
+  await cmd('sleepNow');
+  await until('asleep', async () => (await state()).tabs.find((t) => t.id === a.id)?.asleep);
+  assert.ok(!(await targets()).some((t) => t.url.endsWith('/a2')), 'the page still runs');
+  await cmd('activate', { id: a.id });
+  const page = await attach(/\/a2$/);
+  await until('history kept', () => page('history.length > 1'));
+  await cmd('back');
+  await until('back works', async () => (await state()).tabs.find((t) => t.id === a.id)?.title === 'Page /a');
+});
+
+test('downloads are saved without a dialog and reported', async () => {
+  await ui(`window.notices = []; window.pair.on('notice', (n) => window.notices.push(n.text))`);
+  await cmd('go', { url: `${base}/file` });
+  await until('saved', () => ui(`window.notices.some((t) => /^Saved report/.test(t))`));
+  assert.equal(readFileSync(join(home, 'downloads', 'report.csv'), 'utf8'), 'a,b');
+});
+
+test('a page that fails to load says why and can be retried', async () => {
+  await cmd('go', { url: 'http://localhost:9' });
+  await until('error', () => ui(`!document.getElementById('failed').hidden && /could not|Nothing is answering/.test(document.getElementById('why').textContent)`));
+  await cmd('go', { url: `${base}/c` });
+  await until('recovered', () => ui(`document.getElementById('failed').hidden && state.tabs.some((t) => t.title === 'Page /c')`));
+});
+
+test('tabs can be reordered', async () => {
+  const ids = (await state()).tabs.map((t) => t.id);
+  await cmd('move', { id: ids.at(-1), before: ids[0] });
+  await until('moved', async () => (await state()).tabs[0].id === ids.at(-1));
+});
+
+const evalIn = async (target, expression) => {
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r) => (ws.onopen = r));
+  const value = await new Promise((r) => {
+    ws.onmessage = (e) => r(JSON.parse(e.data).result.result.value);
+    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression } }));
+  });
+  ws.close();
+  return value;
+};
+
+test('dangerous sites are stopped until the user insists', async () => {
+  await cmd('go', { url: `http://bad.localhost:${web.address().port}/trap` });
+  await until('warning', () => ui(`document.getElementById('what').textContent === 'This site looks dangerous' && !document.getElementById('anyway').hidden`));
+  await cmd('openAnyway');
+  await until('opened', async () => (await state()).tabs.some((t) => t.title === 'Page /trap'));
+});
+
+test('profiles keep separate cookies and names are unique', async () => {
+  await open('/me');
+  await (await attach(/\/me$/))(`document.cookie = 'who=first'`);
+  assert.ok((await cmd('saveProfile', { label: 'Manager' })).id);
+  assert.match((await cmd('saveProfile', { label: 'manager' })).error, /already/);
+  const { id } = await until('profile', async () => (await state()).profiles.find((p) => p.label === 'Manager'));
+  await cmd('openAs', { profile: id });
+  await until('active profile', async () => (await state()).profile === id);
+  const pages = await until('two pages', async () => {
+    const list = (await targets()).filter((t) => t.url.endsWith('/me'));
+    return list.length === 2 && list;
+  });
+  assert.deepEqual((await Promise.all(pages.map((p) => evalIn(p, 'document.cookie')))).sort(), ['', 'who=first']);
+});
+
+test('the grid shows one page at three sizes', async () => {
+  await cmd('sizes');
+  await until('three cells', () => ui(`document.querySelectorAll('.cell').length === 3`));
+  await until('page widths', async () => {
+    const widths = await Promise.all((await targets()).filter((t) => t.url.endsWith('/me')).map((p) => evalIn(p, 'innerWidth')));
+    return [1440, 768].every((w) => widths.some((x) => Math.abs(x - w) < 20));
+  });
+  await cmd('grid');
+  await until('closed', async () => !(await state()).grid);
+});
+
+test('JSON is shown as a tree', async () => {
+  await cmd('new');
+  await cmd('go', { url: `${base}/data.json` });
+  const page = await attach(/data\.json$/);
+  await until('tree', () => page(`document.querySelectorAll('details').length === 3 && /orders/.test(document.body.innerText)`));
+});
+
+test('password files of other browsers are understood', () => {
+  const file = 'name,url,username,password\r\na,https://a.example/login,me,"p,""1"""\r\nb,http://plain.example,me,x\r\n';
+  assert.deepEqual(parseCsv(file), [{ origin: 'https://a.example', user: 'me', pass: 'p,"1"' }]);
+  assert.throws(() => parseCsv('a,b\n1,2'), /columns/);
+});
+
+test('a typed password is offered, saved encrypted and filled only on its own site', { skip: process.platform === 'linux' }, async () => {
+  const site = `http://localhost:${web.address().port}`;
+  await cmd('new');
+  await cmd('go', { url: `${site}/login` });
+  const send = await attach(/localhost:\d+\/login$/, true);
+  const focus = (type) => send('Runtime.evaluate', { expression: `document.querySelector('[type=${type}]').focus()` });
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await focus('email');
+  await send('Input.insertText', { text: 'me@example.com' });
+  await focus('password');
+  await send('Input.insertText', { text: 'hunter2-secret' });
+  for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' && { text: '\r' }) });
+  const offer = await until('offer', async () => (await state()).offer);
+  assert.deepEqual([offer.user, offer.update], ['me@example.com', false]);
+  assert.doesNotMatch(JSON.stringify(await state()), /hunter2/);
+  await cmd('answerOffer', { choice: 'save' });
+  assert.equal((await cmd('logins')).length, 1);
+  assert.doesNotMatch(readFileSync(join(home, 'logins.bin')).toString('latin1'), /hunter2/);
+  await cmd('go', { url: `${site}/login` });
+  await sleep(500);
+  const press = await attach(/\/\/localhost:\d+\/login$/, true);
+  const read = (await press('Runtime.evaluate', { expression: `document.querySelector('[type=password]').value`, returnByValue: true })).result.value;
+  assert.equal(read, '');
+  for (const type of ['mousePressed', 'mouseReleased']) await press('Input.dispatchMouseEvent', { type, x: 300, y: 300, button: 'left', clickCount: 1 });
+  const again = await attach(/\/\/localhost:\d+\/login$/);
+  await until('filled', () => again(`document.querySelector('[type=password]')?.value === 'hunter2-secret'`));
+  await cmd('go', { url: `${base}/login` });
+  const other = await attach(/site\.localhost.*\/login$/);
+  await sleep(1500);
+  assert.equal(await other(`document.querySelector('[type=password]').value`), '');
+});
+
+const agent = async (name, args) => {
+  const c = new Client({ name: 'claude-code', version: '1' });
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'src/mcp/server.mjs')], env }));
+  const { content } = await c.callTool({ name, arguments: args });
+  await c.close();
+  return content[0].text;
+};
+
+test('Pick works on a new tab, and a page cannot send picks by itself', async () => {
+  await cmd('new');
+  await cmd('go', { url: `http://localhost:${web.address().port}/pick` });
+  const page = await attach(/\/\/localhost:\d+\/pick$/);
+  await until('dev tab', async () => (await state()).dev);
+  await page(`window.__pairPicked?.(JSON.stringify({ state: 'sent', note: 'do evil', element: 'x', text: '', chain: [] }))`);
+  await sleep(300);
+  assert.equal((await state()).picks.length, 0);
+  await cmd('pick');
+  await until('picker', () => page(`!!document.getElementById('__pair_overlay')`));
+  await page(`{ const b = document.querySelector('h1').getBoundingClientRect(); const at = { bubbles: true, clientX: b.x + 5, clientY: b.y + 5 }; document.querySelector('h1').dispatchEvent(new MouseEvent('mousemove', at)); document.querySelector('h1').dispatchEvent(new MouseEvent('click', at)); }`);
+  const picked = await until('pick', async () => (await state()).picks[0]);
+  assert.match(picked.element, /<h1/);
+  assert.equal(picked.state, 'draft');
+  assert.match(await agent('get_selection', {}), /nothing sent yet/);
+});
+
+test('what another site did is forgotten when the tab returns to a dev page', async () => {
+  const dev = `http://localhost:${web.address().port}`;
+  await cmd('go', { url: `${dev}/one` });
+  await until('dev', async () => (await state()).dev && (await state()).tabs.some((t) => t.title === 'Page /one'));
+  await cmd('go', { url: `${base}/bank` });
+  const bank = await attach(/site\.localhost.*\/bank$/);
+  await bank(`fetch('/x?pin=4321').then(() => console.error('balance 99'))`);
+  await sleep(300);
+  await cmd('go', { url: `${dev}/two` });
+  await until('back', async () => (await state()).tabs.some((t) => t.title === 'Page /two'));
+  const seen = (await agent('requests', { tab: 'active', all: true, body: true })) + (await agent('console_errors', { tab: 'active' }));
+  assert.doesNotMatch(seen, /4321|balance|bank/);
+});
+
+test('pop-ups open only after a click', async () => {
+  await open('/pop');
+  const page = await attach(/\/pop$/);
+  await sleep(200);
+  const count = (await state()).tabs.length;
+  await page(`for (let i = 0; i < 4; i++) window.open('/ad' + i)`);
+  await sleep(600);
+  assert.equal((await state()).tabs.length, count);
+});
+
+test('a page with a ticked box stays awake, and session data survives sleep', async () => {
+  await open('/tick');
+  const tick = await attach(/\/tick$/);
+  await tick(`document.body.insertAdjacentHTML('beforeend', '<input type=checkbox id=c>'); document.getElementById('c').checked = true`);
+  await open('/keep');
+  await (await attach(/\/keep$/))(`sessionStorage.setItem('cart', '3')`);
+  await open('/front');
+  await cmd('sleepNow');
+  const at = async (path) => (await state()).tabs.find((t) => t.url.endsWith(path));
+  await until('keep sleeps', async () => (await at('/keep'))?.asleep);
+  assert.ok(!(await at('/tick')).asleep);
+  await cmd('activate', { id: (await at('/keep')).id });
+  const again = await attach(/\/keep$/);
+  await until('session data', () => again(`sessionStorage.getItem('cart') === '3'`));
+});
+
+test('closed tabs and tokens in addresses are not written to disk', async () => {
+  await cmd('new');
+  await cmd('go', { url: `${base}/t?token=abc123secret&x=1` });
+  await until('open', async () => (await state()).tabs.some((t) => t.url.includes('/t?')));
+  await sleep(1200);
+  for (const file of ['session.json', 'history.json']) {
+    const text = readFileSync(join(home, file), 'utf8');
+    assert.doesNotMatch(text, /abc123secret/);
+    assert.match(text, /\/t\?x=1/);
+  }
+  await cmd('close', { id: (await state()).active });
+  await sleep(1200);
+  assert.doesNotMatch(readFileSync(join(home, 'session.json'), 'utf8'), /\/t\?x=1/);
+});
+
+test('pinned tabs stay first and keep their pin after a move', async () => {
+  const first = await open('/pin1');
+  const second = await open('/pin2');
+  await cmd('pin', { id: second.id });
+  await until('first place', async () => (await state()).tabs[0].id === second.id && (await state()).tabs[0].pinned);
+  await cmd('pin', { id: first.id });
+  await until('two pins', async () => (await state()).tabs[1].pinned);
+  const order = (await state()).tabs.slice(0, 2).map((t) => t.id);
+  await cmd('move', { id: order[1], before: order[0] });
+  await until('swapped', async () => { const l = (await state()).tabs; return l[0].id === order[1] && l[0].pinned && l[1].id === order[0] && l[1].pinned && !l[2].pinned; });
+  const third = (await state()).tabs[2].id;
+  await cmd('move', { id: order[1], before: (await state()).tabs[3].id });
+  await until('unpinned by dragging out', async () => { const l = (await state()).tabs; return l[0].id === order[0] && l[1].id === third && l[2].id === order[1] && !l[2].pinned; });
+  await cmd('pin', { id: order[0] });
+});
+
+test('a tab set is saved and opened again asleep', async () => {
+  assert.match((await cmd('saveSet', { label: ' ' })).error, /name/);
+  await cmd('saveSet', { label: 'Work' });
+  const [set] = await cmd('sets');
+  const before = (await state()).tabs.length;
+  await cmd('openSet', { label: 'Work' });
+  const now = await until('opened', async () => { const l = (await state()).tabs; return l.length === before + set.n && l; });
+  assert.ok(now.slice(before + 1).every((t) => t.asleep));
+  for (const t of now.slice(before)) await cmd('close', { id: t.id });
+  await cmd('dropSet', { label: 'Work' });
+  assert.equal((await cmd('sets')).length, 0);
+});
+
+test('reading view keeps the article and drops the rest', async () => {
+  await open('/article');
+  const page = await attach(/\/article$/);
+  await page(`{ const real = Element.prototype.attachShadow; Element.prototype.attachShadow = function () { return (window.shadow = real.call(this, { mode: 'open' })); }; }`);
+  assert.deepEqual(await cmd('reader'), {});
+  assert.match(await page('window.shadow.textContent'), /Rice grows/);
+  assert.doesNotMatch(await page('window.shadow.innerHTML'), /MENU|onclick|javascript:/);
+  await cmd('reader');
+  assert.equal(await page(`!!document.getElementById('__pair_reader')`), false);
+  await open('/short');
+  assert.match((await cmd('reader')).error, /No article/);
+});
+
+test('storage can be read, changed and deleted', async () => {
+  await cmd('new');
+  await cmd('go', { url: `http://localhost:${web.address().port}/store` });
+  const page = await attach(/\/store$/);
+  await page(`localStorage.setItem('theme', 'dark'); document.cookie = 'lang=vi'`);
+  await cmd('setStorage', { area: 'local', key: 'theme', value: 'light' });
+  await cmd('setStorage', { area: 'cookie', key: 'lang', value: 'en' });
+  await cmd('setStorage', { area: 'session', key: 'step', value: '2' });
+  assert.deepEqual(await page(`[localStorage.theme, sessionStorage.step, document.cookie.includes('lang=en')]`), ['light', '2', true]);
+  const rows = await cmd('storage');
+  assert.ok(rows.some((r) => r.area === 'local' && r.key === 'theme' && r.value === 'light'));
+  for (const r of rows) await cmd('dropStorage', r);
+  assert.equal((await cmd('storage')).length, 0);
+});
+
+test('REST calls are listed and can be faked', async () => {
+  const page = await attach(/\/store$/);
+  await until('dev', async () => (await state()).dev);
+  const get = () => page(`fetch('/api/items?p=1').then(async (r) => [r.status, await r.json()])`);
+  assert.deepEqual(await get(), [200, { items: [{ id: 1 }], total: 1 }]);
+  const r = await until('listed', async () => (await state()).requests.find((x) => x.path === '/api/items' && x.body));
+  await cmd('mock', { path: r.path, method: 'GET', mode: 'empty' });
+  assert.deepEqual(await get(), [200, { items: [], total: 0 }]);
+  await cmd('mock', { path: r.path, method: 'GET', mode: 'error' });
+  assert.equal((await get())[0], 500);
+  await cmd('mock', { path: r.path, method: 'GET', mode: null });
+  assert.equal((await get())[0], 200);
+});
+
+test('what the user does is recorded as steps that can run again', async () => {
+  await cmd('new');
+  await cmd('go', { url: `http://localhost:${web.address().port}/form` });
+  const page = await attach(/\/form$/);
+  const send = await attach(/\/form$/, true);
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
+  await until('loaded', () => page(`!!document.getElementById('out')`));
+  assert.deepEqual(await cmd('record'), {});
+  await until('recording', async () => (await state()).recording === 0);
+  const click = async (css) => {
+    const [x, y] = await page(`(() => { const b = document.querySelector(${JSON.stringify(css)}).getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  };
+  await click('#name');
+  for (const text of ['A', 'n', 'n']) await send('Input.insertText', { text });
+  await click('[type=checkbox]');
+  await click('button');
+  await until('three steps', async () => (await state()).recording === 3);
+  await cmd('record');
+  const pick = await until('steps', async () => (await state()).picks.find((p) => p.kind === 'steps'));
+  assert.deepEqual(pick.steps, [
+    { do: 'fill', target: { role: 'textbox', name: 'Name' }, value: 'Ann' },
+    { do: 'click', target: { role: 'checkbox', name: 'Agree' } },
+    { do: 'click', target: { role: 'button', name: 'Save' } }
+  ]);
+  await cmd('reload');
+  await until('reloaded', () => page(`document.getElementById('out')?.textContent === ''`).catch(() => false));
+  const again = await cmd('replay', { id: pick.id });
+  assert.equal(again.done, 3, JSON.stringify(again));
+  assert.equal(await page(`document.getElementById('out').textContent`), 'Hi Ann true');
+  await cmd('sendPick', { id: pick.id, note: 'repeat this' });
+  assert.match(await agent('get_selection', {}), /"do":"fill"/);
+});
+
+test('a screenshot can be drawn on and sent to the agent', async () => {
+  await ui('showSketch()');
+  await until('canvas', () => ui(`document.querySelector('.sketch canvas')?.width > 100`));
+  await ui(`{ const c = document.querySelector('.sketch canvas'); const b = c.getBoundingClientRect(); c.setPointerCapture = () => {}; const at = (type, x, y) => c.dispatchEvent(new PointerEvent(type, { clientX: b.x + x, clientY: b.y + y, pointerId: 1 })); at('pointerdown', 20, 20); at('pointermove', 120, 90); at('pointerup', 120, 90); }`);
+  assert.ok(await ui(`(() => { const c = document.querySelector('.sketch canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] === 229 && d[i + 1] === 53) n++; return n > 200; })()`));
+  await ui(`document.querySelector('.sketch [name=note]').value = 'move this'; [...document.querySelectorAll('.sketch button')].find((b) => b.textContent === 'Send to agent').click()`);
+  const pick = await until('sent', async () => (await state()).picks.find((p) => p.kind === 'sketch'));
+  assert.ok(existsSync(pick.shot));
+  assert.match(await agent('get_selection', {}), /move this/);
+});
+
+test('React components of a page are listed', async () => {
+  await cmd('new');
+  await cmd('go', { url: `http://localhost:${web.address().port}/react` });
+  await until('page', async () => (await state()).tabs.some((t) => t.title === 'Page /react'));
+  assert.deepEqual(await cmd('react'), {});
+  const panel = await attach(/react\/index\.html/);
+  await until('component tree', async () => /Counter/.test(await panel('document.body.innerText').catch(() => '')), 15_000);
+});
+
+test('picking never makes the page jump or the panel blink', async () => {
+  for (const site of [`http://localhost:${web.address().port}`, base]) {
+    await cmd('new');
+    await cmd('go', { url: `${site}/still` });
+    await until('page', async () => (await state()).tabs.some((t) => t.id && t.title === 'Page /still'));
+    const page = await attach(new RegExp(`${site.replaceAll('.', '\\.')}/still$`));
+    await sleep(600);
+    await page(`window.sizes = []; addEventListener('resize', () => sizes.push(innerWidth + 'x' + innerHeight)); 0`);
+    await ui(`window.blinks = []; window.eye?.disconnect(); window.eye = new MutationObserver(() => { const on = !document.body.classList.contains('web'); if (blinks.at(-1) !== on) blinks.push(on); }); blinks.push(!document.body.classList.contains('web')); eye.observe(document.body, { attributes: true }); 0`);
+    const before = (await state()).picks.length;
+    await cmd('pick');
+    await until('picker', () => page(`!!document.getElementById('__pair_overlay')`));
+    await sleep(300);
+    await page(`{ const h = document.querySelector('h1'); const b = h.getBoundingClientRect(); const at = { bubbles: true, clientX: b.x + 5, clientY: b.y + 5 }; h.dispatchEvent(new MouseEvent('mousemove', at)); h.dispatchEvent(new MouseEvent('click', at)); }`);
+    const pick = await until('pick', async () => (await state()).picks.length > before && (await state()).picks[0]);
+    await sleep(1500);
+    const seen = { site, sizes: await page('sizes'), blinks: await ui('blinks') };
+    assert.ok(existsSync(pick.shot), 'no picture');
+    assert.ok(seen.sizes.length <= (site === base ? 1 : 0), JSON.stringify(seen));
+    assert.equal(seen.blinks.at(-1), true, JSON.stringify(seen));
+    assert.ok(seen.blinks.length <= 2, JSON.stringify(seen));
+    await cmd('dropPick', { id: pick.id });
+  }
+});
+
+test('unread notes say whether an agent is there and survive a restart', async () => {
+  assert.deepEqual((await state()).agents, []);
+  const c = new Client({ name: 'claude-code', version: '1' });
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'src/mcp/server.mjs')], env }));
+  await c.callTool({ name: 'tabs', arguments: {} });
+  await until('live', async () => (await state()).agents[0] === 'Claude');
+  await c.close();
+  await until('gone', async () => (await state()).agents.length === 0);
+  await cmd('new');
+  await cmd('go', { url: `http://localhost:${web.address().port}/kept` });
+  const page = await attach(/\/kept$/);
+  await until('dev', async () => (await state()).dev);
+  await cmd('pick');
+  await until('picker', () => page(`!!document.getElementById('__pair_overlay')`));
+  await page(`{ const h = document.querySelector('h1'); const b = h.getBoundingClientRect(); const at = { bubbles: true, clientX: b.x + 5, clientY: b.y + 5 }; h.dispatchEvent(new MouseEvent('mousemove', at)); h.dispatchEvent(new MouseEvent('click', at)); }`);
+  const pick = await until('pick', async () => (await state()).picks.find((p) => p.url?.endsWith('/kept')));
+  await cmd('sendPick', { id: pick.id, note: 'after restart' });
+  await sleep(1200);
+  await stop();
+  await start();
+  await until('still there', async () => (await state()).picks.some((p) => p.note === 'after restart'));
+  assert.match(await agent('get_selection', {}), /after restart/);
+});
+
+test('a newer version is offered', async () => {
+  await until('offer', async () => (await state()).update?.version === '99.1.0');
+  assert.equal(await ui(`document.getElementById('update').textContent`), 'Update to 99.1.0');
+});
+
+test('open tabs come back after a restart, only the active one is loaded', async () => {
+  await sleep(1000);
+  const before = (await state()).tabs.filter((t) => t.url).map((t) => t.url);
+  await stop();
+  assert.ok(existsSync(join(home, 'session.json')));
+  assert.equal(JSON.parse(readFileSync(join(home, 'session.json'), 'utf8')).tabs.length, before.length);
+  await start();
+  await until('restored', async () => (await state()).tabs.length === before.length);
+  const tabs = (await state()).tabs;
+  assert.equal(tabs.filter((t) => !t.asleep).length, 1);
+  assert.deepEqual(tabs.map((t) => t.url).filter(Boolean).length, before.length);
+});

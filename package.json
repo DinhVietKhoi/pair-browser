@@ -1,0 +1,118 @@
+{
+  "name": "pair-browser",
+  "productName": "Pair Browser",
+  "version": "0.2.0",
+  "description": "A desktop browser where you point at your web app and your coding agent sees the component, the source line and the errors.",
+  "type": "module",
+  "main": "src/app/main.mjs",
+  "bin": {
+    "pair-browser-mcp": "src/mcp/server.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test --test-concurrency=1 \"test/*.test.mjs\"",
+    "bundle": "node scripts/bundle.mjs",
+    "dist": "npm run bundle && electron-builder --publish never",
+    "prestart": "npm run bundle",
+    "pretest": "npm run bundle"
+  },
+  "dependencies": {
+    "@ghostery/adblocker-electron": "^2.20.3",
+    "@jridgewell/trace-mapping": "^0.3.31",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "react": "^19.3.1",
+    "react-devtools-inline": "^8.0.1",
+    "react-dom": "^19.3.1",
+    "react-is": "^19.3.1"
+  },
+  "build": {
+    "appId": "dev.pairbrowser.app",
+    "productName": "Pair Browser",
+    "artifactName": "Pair-Browser-${version}-${os}-${arch}.${ext}",
+    "files": [
+      "src/**",
+      "dist/**",
+      "assets/icon.png",
+      "assets/mascot.svg",
+      "package.json"
+    ],
+    "directories": {
+      "output": "release",
+      "buildResources": "assets"
+    },
+    "publish": null,
+    "afterPack": "scripts/adhoc-sign.mjs",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.developer-tools",
+      "identity": null,
+      "icon": "assets/icon.png"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Development",
+      "maintainer": "Pair Browser contributors <noreply@users.noreply.github.com>",
+      "executableName": "pair-browser",
+      "icon": "assets/icon.png"
+    },
+    "protocols": [
+      {
+        "name": "Web",
+        "schemes": [
+          "http",
+          "https"
+        ]
+      }
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DinhVietKhoi/pair-browser.git"
+  },
+  "homepage": "https://github.com/DinhVietKhoi/pair-browser"
+}
