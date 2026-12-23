@@ -27,7 +27,7 @@ async function bookmarksOf(name) {
   return found;
 }
 
-export function toolsMenu({ win, tab, addBookmarks, notify, sleepNow, clearHistory, reopen, makeDefault, pip, reader, translate, record, sketch, react }) {
+export function toolsMenu({ win, tab, addBookmarks, notify, sleepNow, clearHistory, reopen, makeDefault, pip, reader, translate, record, sketch, react, pdf, sync }) {
   const page = tab && /^https?:/.test(tab.wc.getURL()) ? tab : null;
   const origin = page && new URL(page.wc.getURL()).origin;
   const run = (fn) => () => Promise.resolve(fn()).catch((e) => notify(e.message));
@@ -48,6 +48,7 @@ export function toolsMenu({ win, tab, addBookmarks, notify, sleepNow, clearHisto
     { label: 'Reading View', enabled: !!page, click: reader },
     { label: 'Translate With Google', enabled: !!page, click: translate },
     { label: 'Print…', enabled: !!page, click: () => page.wc.print() },
+    { label: 'Save as PDF', enabled: !!page, click: pdf },
     { type: 'separator' },
     { label: 'Copy a Color from the Page', enabled: !!page, click: run(async () => {
       const color = await inPage(`new EyeDropper().open().then((r) => r.sRGBHex, () => null)`);
@@ -68,6 +69,7 @@ export function toolsMenu({ win, tab, addBookmarks, notify, sleepNow, clearHisto
       const list = await bookmarksOf(name);
       notify(list.length ? `${addBookmarks(list)} bookmarks added from ${name}` : `No bookmarks found in ${name}`);
     }) })) },
+    { label: 'Sync Between Computers', click: sync },
     { label: 'Clear History…', click: clearHistory },
     { label: 'Make Default Browser', enabled: app.isPackaged, click: makeDefault }
   ]).popup();

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -575,6 +575,72 @@ test('no label is cut off or spills out of its button', async () => {
   await send('Emulation.clearDeviceMetricsOverride');
   await ui('document.adoptedStyleSheets = []; 0');
   assert.deepEqual([...new Set(found)], []);
+});
+
+const front = (path) => until(`${path} in front`, async () => {
+  const s = await state();
+  return s.tabs.find((t) => t.id === s.active)?.title === `Page ${path}`;
+});
+test('duplicate tabs close, and the one in front stays', async () => {
+  const same = (s) => s.tabs.filter((t) => t.url === `${base}/twin` && t.title === 'Page /twin');
+  await open('/twin');
+  await front('/twin');
+  const first = same(await state())[0].id;
+  await open('/twin');
+  await until('second tab', async () => {
+    const s = await state();
+    return same(s).length === 2 && s.active !== first && same(s).some((t) => t.id === s.active);
+  });
+  const { active } = await state();
+  await cmd('tidy');
+  await until('one left', async () => same(await state()).length === 1);
+  assert.equal((await state()).active, active);
+});
+
+test('a page is saved as PDF without replacing an older one', async () => {
+  await open('/pdf');
+  await front('/pdf');
+  await cmd('pdf');
+  await cmd('pdf');
+  const files = readdirSync(join(home, 'downloads')).filter((n) => n.endsWith('.pdf'));
+  assert.equal(files.length, 2, files.join());
+  assert.equal(readFileSync(join(home, 'downloads', files[0])).subarray(0, 4).toString(), '%PDF');
+});
+
+test('the address bar adds up, searches one site and uses the chosen search engine', async () => {
+  const list = async (text) => {
+    await ui(`document.getElementById('url').focus(), suggestFor(${JSON.stringify(text)})`);
+    return ui(`items.map((i) => [i.kind, i.title])`);
+  };
+  assert.ok((await list('12*3.5')).some(([kind, title]) => kind === 'Result' && title === '42'));
+  assert.deepEqual((await list('@yt cats'))[0], ['Search on', 'cats']);
+  await cmd('engine', { id: 'duckduckgo' });
+  await until('engine', async () => (await state()).engine === 'duckduckgo');
+  await cmd('engine', { id: '__proto__' });
+  assert.equal((await state()).engine, 'duckduckgo');
+  await cmd('engine', { id: 'google' });
+  await ui(`document.getElementById('url').blur()`);
+});
+
+test('sync writes bookmarks to the folder and takes in another computer', async () => {
+  const folder = join(home, 'cloud', 'Pair Browser Sync');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'pair-other.json'), JSON.stringify({ app: 'pair-browser', version: 1, name: 'Laptop', items: { bookmarks: { 'https://from-laptop.example/': { t: 5, v: { url: 'https://from-laptop.example/', title: 'From laptop' } }, 'javascript:alert(1)': { t: 5, v: { url: 'javascript:alert(1)', title: 'bad' } } } } }));
+  await stop();
+  writeFileSync(join(home, 'sync.json'), JSON.stringify({ device: 'here', folder }));
+  await start();
+  await until('bookmark from the laptop', async () => (await state()).bookmarks.some((b) => b.title === 'From laptop'));
+  assert.ok(!(await state()).bookmarks.some((b) => b.title === 'bad'));
+  const view = await cmd('syncNow');
+  assert.equal(view.error, null);
+  assert.equal(view.others[0].name, 'Laptop');
+  const mine = readFileSync(join(folder, 'pair-here.json'), 'utf8');
+  assert.match(mine, /from-laptop/);
+  assert.doesNotMatch(mine, /persist:me-|"pass"/);
+  await cmd('dropBookmark', { url: 'https://from-laptop.example/' });
+  await cmd('syncNow');
+  assert.equal(JSON.parse(readFileSync(join(folder, 'pair-here.json'), 'utf8')).items.bookmarks['https://from-laptop.example/'].gone, true);
+  await cmd('syncStop');
 });
 
 test('tabs show a profile colour only when several profiles are open', async () => {

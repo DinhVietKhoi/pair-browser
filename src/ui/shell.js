@@ -198,19 +198,25 @@ const actions = () => {
       ['Translate with Google', 'translate'],
       ['Picture in picture', 'pip'],
       ['Toggle light / dark', 'theme'],
+      ['Copy link without tracking', 'copyClean'],
+      ['Save as PDF', 'pdf'],
       [state.starred ? 'Remove bookmark' : 'Add bookmark', 'bookmark', {}, key('⌘D', 'Ctrl+D')]
     ] : [],
     'Open as': web ? state.profiles.filter((p) => p.id !== state.profile).map((p) => [p.label, 'openAs', { profile: p.id }]) : [],
     'Open on': web ? places().filter((p) => originOf(p.url) !== originOf(tab.url)).map((p) => [p.label, 'openOn', { url: p.url }]) : [],
     Network: web ? [state.speed && ['Normal', 'speed', { speed: null }], ['Slow', 'speed', { speed: 'slow' }], ['Average mobile', 'speed', { speed: 'fast' }], ['Offline', 'speed', { speed: 'offline' }]] : [],
+    'Video speed': web ? [1, 1.25, 1.5, 1.75, 2].map((rate) => [`${rate}×`, 'playback', { rate }]) : [],
+    'Search with': state.engines.filter((e) => e.id !== state.engine).map((e) => [e.name, 'engine', { id: e.id }]),
     Tabs: [
       [state.grid ? 'Leave the grid' : 'Show side by side', 'grid', {}, key('⌘⇧G', 'Ctrl+Shift+G')],
       ['New private tab', 'privateTab', {}, key('⌘⇧N', 'Ctrl+Shift+N')],
       [tab?.pinned ? 'Unpin this tab' : 'Pin this tab', 'pin'],
       ['Put background tabs to sleep', 'sleepNow'],
+      ['Close duplicate tabs', 'tidy'],
       ['Saved tab sets', () => showSets()]
     ],
     Manage: [
+      ['Sync between computers', () => showSync()],
       ['Profiles', () => showProfiles()],
       ['Environments', () => showPlaces()],
       ['Saved passwords', () => showLogins()],
@@ -246,13 +252,16 @@ async function suggestFor(text) {
     items = actions().filter((a) => words.every((w) => `${a.kind} ${a.title}`.toLowerCase().includes(w)));
   } else if (!q) items = [];
   else {
-    const found = await cmd('suggest', { text: q });
+    const [found, extra] = await Promise.all([cmd('suggest', { text: q }), cmd('assist', { text: q })]);
     if (turn !== suggestFor.turn) return;
+    const sites = extra.sites.map((s) => ({ kind: 'Search on', title: s.title, sub: s.site, fill: s.fill, run: () => go(s.url) }));
     items = [
-      { kind: /^\S+\.\S{2,}$|^\d{4,5}|^localhost|^https?:/.test(q) ? 'Open' : 'Search', title: q, sub: '', run: () => go(q) },
+      ...(q.startsWith('@') ? sites : []),
+      !(sites[0]?.fill && q.startsWith('@')) && { kind: /^\S+\.\S{2,}$|^\d{4,5}|^localhost|^https?:/.test(q) ? 'Open' : 'Search', title: q, sub: '', run: () => go(q) },
+      ...(extra.sum ? [{ kind: 'Result', title: extra.sum, sub: 'Copy the result', run: () => cmd('copyText', { text: extra.sum }).then(() => toast(`Copied ${extra.sum}`)) }] : []),
       ...found.map((f) => (f.tab ? { kind: 'Tab', title: f.title || f.url, sub: `${hostOf(f.url)}, ${f.label}`, run: () => cmd('activate', { id: f.tab }) } : { kind: 'Visited', title: f.title || f.url, sub: f.url, run: () => go(f.url) })),
       ...actions().filter((a) => `${a.kind} ${a.title}`.toLowerCase().includes(q.toLowerCase())).slice(0, 3)
-    ];
+    ].filter(Boolean);
   }
   at = 0;
   drawList();
@@ -273,6 +282,10 @@ function drawList() {
 }
 function choose(i) {
   const it = items[i];
+  if (it?.fill) {
+    input().value = it.fill;
+    return suggestFor(it.fill);
+  }
   items = [];
   $('query').value = '';
   input().blur();
@@ -401,6 +414,24 @@ async function showSets() {
     h('form', { class: 'row', onsubmit: saver('saveSet', showSets) }, field('label', { placeholder: 'Name, such as Invoices' }), h('button', { class: 'primary' }, 'Save open tabs'), h('span', { class: 'err', role: 'alert' }))));
   $('drop').querySelector('input').focus();
 }
+async function showSync(view) {
+  const s = view ?? (await cmd('sync'));
+  const act = (name) => async (e) => {
+    e.currentTarget.disabled = true;
+    showSync(await cmd(name));
+  };
+  const time = (at) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  show('panel', panel('Sync between computers',
+    h('p', { class: 'dim' }, 'Keeps bookmarks, tab sets, environments and profile names the same on all your computers, through a folder in your own cloud drive (iCloud, Google Drive, Dropbox, OneDrive). No account is needed.'),
+    h('p', { class: 'dim' }, 'Passwords, sign-ins, history and private tabs stay on this computer. Anyone who can open the folder can read what is synced.'),
+    s.folder && h('div', { class: 'lines' },
+      h('div', { class: 'line' }, h('b', {}, 'Folder'), h('span', { class: 'dim cut', title: s.folder }, s.folder)),
+      h('div', { class: 'line' }, h('b', {}, 'Last synced'), h('span', { class: 'dim' }, s.at ? time(s.at) : 'Not yet')),
+      s.others.length ? s.others.map((o) => h('div', { class: 'line' }, h('b', {}, o.name), h('span', { class: 'dim' }, `Last change ${time(o.at)}`))) : h('div', { class: 'line' }, h('span', { class: 'dim' }, 'No other computer yet. Choose the same folder in Pair Browser there.'))),
+    s.error && h('p', { class: 'err', role: 'alert' }, s.error),
+    h('div', { class: 'row' }, s.folder ? [h('button', { class: 'primary', onclick: act('syncNow') }, 'Sync now'), h('button', { class: 'quiet', onclick: act('syncStop') }, 'Turn off')] : h('button', { class: 'primary', onclick: act('syncChoose') }, 'Choose a folder'))));
+  $('drop').querySelector('.primary').focus();
+}
 function showPlaces() {
   show('panel', panel('Environments',
     h('p', { class: 'dim' }, 'Add the addresses your app runs at. Then open the page you are on in another environment, with the same path. Running dev servers are listed by themselves.'),
@@ -505,7 +536,7 @@ function drawBar(tab) {
   $('start').hidden ||= !!state.grid;
   const p = state.profiles.find((x) => x.id === state.profile);
   $('profile').hidden = !!tab?.agent;
-  $('profile').lastElementChild.textContent = state.profile === 'temporary' ? 'Private' : (p?.label ?? tab?.label ?? '');
+  $('profile').lastElementChild.textContent = state.profile === 'temporary' ? 'Private' : (p?.label ?? tab?.label ?? 'Default');
   $('profile').firstElementChild.style.background = tab?.color ?? 'var(--soft)';
   document.body.classList.toggle('grid', !!state.grid);
   if (state.failed) {
@@ -762,7 +793,7 @@ window.pair.onFocusUrl((text) => {
 });
 $('profile').addEventListener('click', () => (mode === 'panel' ? hide() : showProfiles()));
 $('anyway').addEventListener('click', () => cmd('openAnyway'));
-window.pair.on('panel', (name) => ({ sketch: showSketch, history: showHistory, downloads: showDownloads })[name]?.());
+window.pair.on('panel', (name) => ({ sketch: showSketch, history: showHistory, downloads: showDownloads, sync: showSync })[name]?.());
 window.pair.on('thumb', ({ id, src }) => {
   thumbs.set(id, src);
   const img = document.querySelector(`.cell[data-id="${id}"] img`);

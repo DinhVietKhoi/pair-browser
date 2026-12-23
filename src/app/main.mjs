@@ -1,5 +1,5 @@
 import { app, BaseWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, session, shell } from 'electron';
-import { appendFileSync, copyFileSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEndpoint, HOME, LAUNCH } from '../shared-paths.mjs';
@@ -8,6 +8,8 @@ import { startBridge } from './bridge.mjs';
 import { config, DOWNLOADS, SHOTS } from './config.mjs';
 import { addBookmarks, clearHistory, contextMenu, handleDownloads, isBookmarked, lastSession, alreadyMayUse, dropBookmark, dropSet, listSets, saveSet, forget, keepIcon, listBookmarks, listDownloads, listHistory, mayUse, recent, store, suggest, toggleBookmark, visited } from './daily.mjs';
 import { compare } from './compare.mjs';
+import { calc, cleanUrl, ENGINES, searchUrl, siteSearch } from './find.mjs';
+import { createSync } from './sync.mjs';
 import { createGuard } from './guard.mjs';
 import { allProfiles, DEFAULT, dropEnvironment, dropProfile, environments, saveEnvironment, saveProfile } from './profiles.mjs';
 import { createVault } from './vault.mjs';
@@ -54,6 +56,8 @@ const asleep = new Map();
 const closed = [];
 const SLEEP_AFTER = (config.sleepAfterMinutes ?? 10) * 60_000;
 const settings = store('settings', {});
+const engine = () => (Object.hasOwn(ENGINES, settings.get().engine ?? '') ? settings.get().engine : 'google');
+const sync = createSync({ onChange: () => push() });
 const updater = createUpdater(() => push());
 let full = null;
 let grid = null;
@@ -339,7 +343,8 @@ function everyday(tab, isPrivate) {
     contextMenu(wc, p, {
       openTab: (url) => newTab({ partition: tab.partition, label: tab.label, isPrivate: tab.private, temporary: tab.temporary, background: true }).open(url).catch(() => {}),
       inspect: () => wc.inspectElement(p.x, p.y),
-      onEdit: () => (tab.busy = true)
+      onEdit: () => (tab.busy = true),
+      search: { name: ENGINES[engine()][0], url: (text) => searchUrl(text, engine()) }
     })
   );
   wc.on('enter-html-full-screen', () => {
@@ -552,6 +557,8 @@ function push() {
         connected: !!settings.get().connected,
         update: updater.state(),
         agents: [...new Set(live.values())],
+        engine: engine(),
+        engines: Object.entries(ENGINES).map(([id, [name]]) => ({ id, name })),
         starred: !!tab && isBookmarked(tab.wc.getURL()),
         bookmarks: listBookmarks().slice(-12),
         recent: recent(),
@@ -800,7 +807,7 @@ const commands = {
     let u = url.trim();
     if (/^\d{4,5}(\/|$)/.test(u)) u = `http://localhost:${u}`;
     else if (/^(localhost|127\.)/.test(u)) u = `http://${u}`;
-    else if (!/^https?:\/\//.test(u)) u = /^[^\s/]+\.[a-z]{2,}(\/|$|:)/i.test(u) ? `https://${u}` : `https://www.google.com/search?q=${encodeURIComponent(u)}`;
+    else if (!/^https?:\/\//.test(u)) u = /^[^\s/]+\.[a-z]{2,}(\/|$|:)/i.test(u) ? `https://${u}` : searchUrl(u, engine());
     if (isBlocked(u)) return { error: 'This host is blocked in config.mjs.' };
     const tab = tabs.get(active) ?? newTab();
     tab.open(u).then(refreshServers).catch((e) => tab.addError('app', e.message));
@@ -817,6 +824,55 @@ const commands = {
     const live = open.filter((t) => t.url && words.length && words.every((w) => `${t.title} ${t.url}`.toLowerCase().includes(w))).slice(0, 4);
     return [...live, ...suggest(text).filter((x) => !live.some((t) => t.url === x.url)).slice(0, 6)];
   },
+  assist: ({ text }) => ({ sites: siteSearch(text), sum: calc(text) }),
+  copyText: ({ text }) => clipboard.writeText(String(text).slice(0, 10_000)),
+  engine: ({ id }) => {
+    if (!Object.hasOwn(ENGINES, id)) return;
+    settings.set({ ...settings.get(), engine: id });
+    push();
+  },
+  copyClean: () => {
+    const tab = tabs.get(active);
+    if (!tab || blank(tab)) return;
+    clipboard.writeText(cleanUrl(tab.wc.getURL()));
+    notify('Copied the link without tracking');
+  },
+  tidy: () => {
+    const seen = new Map();
+    const list = ordered().filter((t) => !t.owner && (t.url ?? t.wc.getURL()).startsWith('http'));
+    const extra = [];
+    for (const t of list.sort((a, b) => (b.id === active) - (a.id === active) || !!b.pinned - !!a.pinned)) {
+      const key = `${t.partition} ${t.url ?? t.wc.getURL()}`;
+      if (!seen.has(key)) seen.set(key, t);
+      else if (!t.pinned && !t.busy) extra.push(t.id);
+    }
+    extra.forEach((id) => closeTab(id));
+    notify(extra.length ? `Closed ${extra.length} duplicate ${extra.length === 1 ? 'tab' : 'tabs'}` : 'No duplicate tabs');
+  },
+  playback: async ({ rate }) => {
+    const tab = tabs.get(active);
+    if (!tab || blank(tab) || ![1, 1.25, 1.5, 1.75, 2].includes(rate)) return;
+    const n = await tab.wc.executeJavaScript(`[...document.querySelectorAll('video, audio')].map((v) => (v.playbackRate = ${rate})).length`, true).catch(() => 0);
+    notify(n ? `Playing at ${rate}×` : 'There is no video on this page');
+  },
+  pdf: async () => {
+    const tab = tabs.get(active);
+    if (!tab || blank(tab)) return;
+    try {
+      const name = (tab.wc.getTitle() || 'page').replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').trim().slice(0, 80) || 'page';
+      mkdirSync(DOWNLOADS, { recursive: true });
+      let path = join(DOWNLOADS, `${name}.pdf`);
+      for (let i = 2; existsSync(path); i++) path = join(DOWNLOADS, `${name} ${i}.pdf`);
+      writeFileSync(path, await tab.wc.printToPDF({ printBackground: true, preferCSSPageSize: true }));
+      notify('Saved as PDF', path);
+    } catch (e) {
+      notify(`The PDF was not saved: ${e.message}`);
+    }
+  },
+  sync: () => sync.view(),
+  syncChoose: () => sync.choose(win).then(() => sync.view(), (e) => ({ ...sync.view(), error: e.message })),
+  syncNow: () => sync.run().then(() => sync.view()),
+  syncStop: () => (sync.stop(), sync.view()),
   bookmark: () => {
     const tab = tabs.get(active);
     if (tab) toggleBookmark(tab.wc.getURL(), tab.wc.getTitle());
@@ -828,7 +884,7 @@ const commands = {
     if (text) wc.findInPage(text, { findNext: !next, forward: !back });
     else wc.stopFindInPage('keepSelection');
   },
-  menu: () => toolsMenu({ win, tab: tabs.get(active), addBookmarks, notify, sleepNow: () => sleepIdle(0), clearHistory: () => clearHistory(win), reopen, makeDefault, pip: () => commands.pip(), sketch: () => openPanel('sketch'), ...Object.fromEntries(['reader', 'translate', 'record', 'react'].map((name) => [name, async () => { const r = await commands[name](); if (r?.error) notify(r.error); }])) }),
+  menu: () => toolsMenu({ win, tab: tabs.get(active), addBookmarks, notify, sleepNow: () => sleepIdle(0), clearHistory: () => clearHistory(win), reopen, makeDefault, pip: () => commands.pip(), sketch: () => openPanel('sketch'), sync: () => openPanel('sync'), pdf: () => commands.pdf(), ...Object.fromEntries(['reader', 'translate', 'record', 'react'].map((name) => [name, async () => { const r = await commands[name](); if (r?.error) notify(r.error); }])) }),
   pip: async () => {
     const tab = tabs.get(active);
     if (!tab || blank(tab)) return;
@@ -1213,6 +1269,7 @@ app.whenReady().then(() => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([...(MAC ? [{ role: 'appMenu' }] : []), { role: 'editMenu' }, { role: 'windowMenu' }]));
   if (config.checkUpdates) updater.start();
   ads.start();
+  sync.start();
   guard.start();
   if (!hidden || lastSession.get().tabs.length) restoreSession();
   setInterval(() => sleepIdle().catch(() => {}), 60_000);

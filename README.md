@@ -62,6 +62,8 @@ It also fakes GraphQL responses (error, empty, slow) without code changes, shows
 - **Background tabs sleep** after 10 minutes and give their memory back. A tab stays awake while it plays sound, uses the camera, holds something you typed or ticked, or asks before leaving.
 - Tabs come back after a restart. Only the one you were on is loaded.
 - **Pinned tabs**, and **tab sets**: save the open tabs under a name and open them all again later. Right-click a tab for more.
+- **Sync** keeps bookmarks, tab sets, environments and profile names the same on your computers through a folder in your own iCloud, Google Drive, Dropbox or OneDrive. There is no account and no server. Passwords, sign-ins and history are not synced, and the files in that folder are not encrypted.
+- **Address bar**: `@yt cats` searches YouTube (also `@gh`, `@maps`, `@img`, `@wiki`, `@npm`, `@mdn`, `@so`), `12*3.5` shows the result, and `>` lists every command: another search engine, video speed, save as PDF, copy a link without tracking, close duplicate tabs.
 - **Reading view** shows only the article. **Translate with Google** opens a translated copy; it sends the page address to Google, so it is off for private profiles and dev sites.
 - Drag tabs to reorder them, private tabs, history (⌘Y), downloads (⌘J), bookmarks with import from Chrome, Brave, Cốc Cốc and Edge, find in page, picture in picture, full-page screenshots, color picker, per-site data clearing, permission prompts, and pop-ups only after a click.
 - On ordinary sites the dev panel disappears and nothing is recorded.
@@ -82,7 +84,7 @@ It is the same engine, so a heavy page still costs about the same. The differenc
 
 ## What it does not do
 
-- No extensions, no sync, no passkeys, and no DRM video (Netflix, Spotify).
+- No extensions, no passkeys, and no DRM video (Netflix, Spotify).
 - The list of dangerous sites is smaller than Google Safe Browsing, which Chrome uses.
 - Updates wait for your click: the app shows **Update**, downloads the new version, checks it and restarts. Do it soon, because Chromium security fixes arrive only that way. The `.deb` opens the download page instead. The check asks GitHub twice a day; turn it off with `checkUpdates: false`.
 - Windows builds have not been run by hand yet.

@@ -1,3 +1,4 @@
+import { cleanUrl } from './find.mjs';
 import { withoutSecrets } from './policy.mjs';
 import { app, clipboard, dialog, Menu, shell, systemPreferences } from 'electron';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -28,7 +29,7 @@ export function store(name, initial) {
 }
 
 const history = store('history', {});
-const bookmarks = store('bookmarks', []);
+export const bookmarks = store('bookmarks', []);
 const faces = store('icons', {});
 const downloads = [];
 const hostOf = (url) => {
@@ -63,7 +64,7 @@ export function forget(url) {
   delete all[url];
   history.set(all);
 }
-const sets = store('tab-sets', []);
+export const sets = store('tab-sets', []);
 export const listSets = () => sets.get();
 export function saveSet(name, tabs) {
   const label = String(name ?? '').trim().slice(0, 60);
@@ -162,14 +163,14 @@ export function handleDownloads(session, own, notify) {
   });
 }
 
-export function contextMenu(wc, p, { openTab, inspect, onEdit }) {
+export function contextMenu(wc, p, { openTab, inspect, onEdit, search }) {
   const items = [];
   const group = (...list) => list.length && items.push(...(items.length ? [{ type: 'separator' }] : []), ...list);
-  if (/^https?:/.test(p.linkURL)) group({ label: 'Open Link in New Tab', click: () => openTab(p.linkURL) }, { label: 'Copy Link', click: () => clipboard.writeText(p.linkURL) });
+  if (/^https?:/.test(p.linkURL)) group({ label: 'Open Link in New Tab', click: () => openTab(p.linkURL) }, { label: 'Copy Link', click: () => clipboard.writeText(p.linkURL) }, ...(cleanUrl(p.linkURL) === p.linkURL ? [] : [{ label: 'Copy Link Without Tracking', click: () => clipboard.writeText(cleanUrl(p.linkURL)) }]));
   if (p.mediaType === 'image') group({ label: 'Save Image', click: () => wc.downloadURL(p.srcURL) }, { label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) });
   if (p.misspelledWord) group(...p.dictionarySuggestions.slice(0, 4).map((w) => ({ label: w, click: () => { onEdit(); wc.replaceMisspelling(w); } })));
   if (p.isEditable) group({ label: 'Cut', enabled: p.editFlags.canCut, click: () => { onEdit(); wc.cut(); } }, { label: 'Copy', enabled: p.editFlags.canCopy, click: () => wc.copy() }, { label: 'Paste', enabled: p.editFlags.canPaste, click: () => { onEdit(); wc.paste(); } });
-  else if (p.selectionText.trim()) group({ label: 'Copy', click: () => wc.copy() }, { label: 'Search Google', click: () => openTab(`https://www.google.com/search?q=${encodeURIComponent(p.selectionText.trim())}`) });
+  else if (p.selectionText.trim()) group({ label: 'Copy', click: () => wc.copy() }, { label: `Search ${search.name}`, click: () => openTab(search.url(p.selectionText.trim())) });
   if (!items.length) group({ label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() }, { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() }, { label: 'Reload', click: () => wc.reload() }, { label: 'Open in System Browser', click: () => /^https?:/.test(wc.getURL()) && shell.openExternal(wc.getURL()) });
   group({ label: 'Inspect Element', click: inspect });
   Menu.buildFromTemplate(items).popup();

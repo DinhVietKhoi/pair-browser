@@ -2,8 +2,8 @@ import { config } from './config.mjs';
 import { store } from './daily.mjs';
 
 const COLORS = ['#d9482b', '#0f8a5f', '#2f6fed', '#b7791f', '#c2388f', '#0e8fa3', '#7a5af8', '#5f6b7a'];
-const own = store('profiles', []);
-const places = store('environments', []);
+export const own = store('profiles', []);
+export const places = store('environments', []);
 
 export const DEFAULT = { id: 'default', label: 'Default', partition: 'persist:user', color: null };
 export const allProfiles = () => [

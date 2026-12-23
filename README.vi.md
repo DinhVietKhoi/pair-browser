@@ -62,6 +62,8 @@ Ngoài ra còn giả response GraphQL (lỗi, rỗng, chậm) mà không sửa c
 - **Tab nền tự ngủ** sau 10 phút để trả lại RAM. Tab đang phát tiếng, dùng camera, có thứ bạn đang gõ hoặc tick dở, hay có hỏi trước khi rời trang thì không ngủ.
 - Mở lại app là có lại các tab cũ, chỉ tải tab đang xem.
 - **Ghim tab**, và **tab set**: lưu các tab đang mở dưới một tên, sau này mở lại cả nhóm. Bấm chuột phải vào tab để xem thêm.
+- **Đồng bộ** bookmark, bộ tab, environment và tên profile giữa các máy qua một thư mục trong iCloud, Google Drive, Dropbox hay OneDrive của chính bạn. Không cần tài khoản, không có server. Mật khẩu, phiên đăng nhập và lịch sử không được đồng bộ, còn file trong thư mục đó thì không mã hoá.
+- **Ô địa chỉ**: gõ `@yt mèo` để tìm trên YouTube (còn có `@gh`, `@maps`, `@img`, `@wiki`, `@npm`, `@mdn`, `@so`), gõ `12*3.5` là ra kết quả, gõ `>` để thấy mọi lệnh: đổi máy tìm kiếm, tốc độ video, lưu PDF, copy link bỏ phần theo dõi, đóng tab trùng.
 - **Reading view** chỉ giữ lại bài viết. **Translate with Google** mở bản dịch; địa chỉ trang được gửi cho Google nên không dùng được ở profile private và trang dev.
 - Kéo thả tab, tab private, lịch sử (⌘Y), file đã tải (⌘J), bookmark (nhập được từ Chrome, Brave, Cốc Cốc, Edge), tìm trong trang, picture in picture, chụp cả trang, lấy mã màu, xoá dữ liệu từng trang, hỏi quyền camera / micro / vị trí, pop-up chỉ mở khi bạn bấm.
 - Vào trang thường thì panel dev tự ẩn và app không ghi lại gì.
@@ -82,7 +84,7 @@ Cùng một nhân nên trang nặng vẫn nặng, phần chênh nằm ở nhữn
 
 ## Những gì nó không làm
 
-- Không có extension, đồng bộ, passkey, và không xem được video DRM (Netflix, Spotify).
+- Không có extension, passkey, và không xem được video DRM (Netflix, Spotify).
 - Danh sách trang nguy hiểm nhỏ hơn Google Safe Browsing mà Chrome dùng.
 - Cập nhật chờ bạn bấm: app hiện nút **Update**, tự tải bản mới, kiểm tra file rồi mở lại. Nên bấm sớm, vì bản vá bảo mật của Chromium chỉ có trong bản mới. Riêng bản `.deb` thì mở trang tải. App hỏi GitHub 2 lần mỗi ngày, tắt bằng `checkUpdates: false`.
 - Bản Windows chưa được chạy thử bằng tay.
