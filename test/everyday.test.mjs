@@ -336,8 +336,7 @@ test('closed tabs and tokens in addresses are not written to disk', async () => 
     assert.match(text, /\/t\?x=1/);
   }
   await cmd('close', { id: (await state()).active });
-  await sleep(1200);
-  assert.doesNotMatch(readFileSync(join(home, 'session.json'), 'utf8'), /\/t\?x=1/);
+  await until('gone from disk', () => !/\/t\?x=1/.test(readFileSync(join(home, 'session.json'), 'utf8')));
 });
 
 test('pinned tabs stay first and keep their pin after a move', async () => {

@@ -34,7 +34,6 @@ export async function openReact(tab, { show = true } = {}) {
   tab.onReact = (text) => !win.isDestroyed() && win.webContents.send('react:in', text);
   const again = () => !win.isDestroyed() && win.webContents.reload();
   const gone = () => !win.isDestroyed() && win.close();
-  tab.wc.on('dom-ready', again);
   tab.wc.once('destroyed', gone);
   win.once('closed', () => {
     open.delete(tab.id);
@@ -45,6 +44,7 @@ export async function openReact(tab, { show = true } = {}) {
     tab.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => {});
   });
   await win.loadFile(at('../react/index.html'));
+  tab.wc.on('dom-ready', again);
   tab.wc.reload();
 }
 export const hasReact = (tab) => open.has(tab.id);

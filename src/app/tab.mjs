@@ -529,7 +529,7 @@ export class Tab extends EventEmitter {
     }
     await this.call('hideCursor', true).catch(() => {});
     const nudge = setInterval(() => !this.wc.isDestroyed() && this.wc.invalidate(), 300);
-    const r = await Promise.race([this.cdp('Page.captureScreenshot', { format: 'png', ...(clip && { clip, captureBeyondViewport: true }) }), sleep(15_000).then(() => { throw new Error('screenshot took over 15 seconds'); })]).finally(() => {
+    const r = await Promise.race([this.cdp('Page.captureScreenshot', { format: 'png', ...(clip && { clip, captureBeyondViewport: true }) }), sleep(15_000).then(() => { throw new Error('screenshot took over 15 seconds. If the Pair Browser window is minimized, ask the user to open it.'); })]).finally(() => {
       clearInterval(nudge);
       return this.call('hideCursor', false).catch(() => {});
     });

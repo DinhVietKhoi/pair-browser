@@ -20,6 +20,7 @@ import { dropStorage, readStorage, writeStorage } from './storage.mjs';
 import { pathOf, Tab } from './tab.mjs';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
+if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 const MAC = process.platform === 'darwin';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -1178,7 +1179,7 @@ app.whenReady().then(() => {
     paintTitleBar();
     nativeTheme.on('updated', paintTitleBar);
   }
-  if (hidden && process.platform === 'linux') win.showInactive();
+  if (hidden && !MAC) win.showInactive();
   if (hidden) app.dock?.hide();
   else app.dock?.setIcon(fileURLToPath(new URL('../../assets/icon.png', import.meta.url)));
   chrome = new WebContentsView({ webPreferences: { preload: join(UI, 'preload.cjs'), sandbox: true, contextIsolation: true } });
