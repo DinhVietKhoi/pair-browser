@@ -230,10 +230,14 @@ function restoreSession() {
 const TEST_PERMISSIONS = { 'clipboard-write': 'clipboard-sanitized-write', camera: 'media', microphone: 'media' };
 
 async function openTestTab(partition, token) {
+  const watch = !!grid || ![...tabs.values()].some(isTest);
   const tab = newTab({ partition, label: 'Test' });
   testTabs.set(token, tab.id);
   await tab.ready;
   await tab.wc.loadURL(`about:blank#${token}`);
+  if (process.env.PAIR_HIDDEN === '1') return;
+  if (watch) setGrid([...tabs.values()].filter(isTest).map((t) => t.id).slice(-9));
+  for (const t of [...tabs.values()]) if (!isWatched(t) && blank(t)) closeTab(t.id, true);
 }
 
 function openTestPopup(from, url) {
@@ -241,6 +245,9 @@ function openTestPopup(from, url) {
   testPopups.set(token, { url, opener: [...testTabs].find(([, id]) => id === from.id)?.[0] });
   return openTestTab(from.partition, token);
 }
+
+const isTest = (tab) => tab.partition.startsWith('test-');
+const isWatched = (tab) => !!tab.owner || isTest(tab);
 
 function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner = null, isPrivate = false, temporary = false, background = false, restore = null } = {}) {
   prepare(partition, !owner);
@@ -408,7 +415,7 @@ function activate(id) {
 
 const blank = (tab) => tab.wc.isDestroyed() || /^(about:blank)?$/.test(tab.wc.getURL());
 const place1 = (tab) => {
-  const cell = grid && !tab.owner ? cells[tab.id] : null;
+  const cell = grid && !isWatched(tab) ? cells[tab.id] : null;
   const box = cell ?? area;
   return tab.layout(box && { ...box, y: box.y + shift }, cell ? 1280 : null);
 };
@@ -425,7 +432,7 @@ function setGrid(ids) {
   if (grid && !grid.includes(active)) active = grid[0];
   if (!was !== !grid) arrange();
   clearInterval(thumbs);
-  if (grid) thumbs = setInterval(sendThumbs, 1200);
+  if (grid) thumbs = setInterval(sendThumbs, ISOLATED ? 500 : 1200);
   push();
 }
 let thumbs = null;
@@ -433,7 +440,7 @@ async function sendThumbs() {
   if (!win.isVisible() || win.isMinimized()) return;
   for (const id of grid ?? []) {
     const t = tabs.get(id);
-    if (!t?.owner || blank(t)) continue;
+    if (!t || !isWatched(t) || blank(t)) continue;
     const image = await t.wc.capturePage().catch(() => null);
     if (image && !image.isEmpty() && grid) chrome.webContents.send('thumb', { id, src: `data:image/jpeg;base64,${image.resize({ width: 720 }).toJPEG(70).toString('base64')}` });
   }
@@ -448,9 +455,10 @@ const copyOf = (tab, extra = {}) => {
 
 const reveal = () => {
   for (const t of tabs.values()) {
-    const front = grid ? grid.includes(t.id) && !t.owner : t.id === active;
-    t.view.setVisible(!blank(t) && !t.failed && (front || !!t.owner));
-    if (t.owner && !front) win.contentView.addChildView(t.view, 0);
+    const front = grid ? grid.includes(t.id) && !isWatched(t) : t.id === active;
+    const always = isWatched(t);
+    t.view.setVisible(!blank(t) && !t.failed && (front || always));
+    if (always && !front) win.contentView.addChildView(t.view, 0);
   }
 };
 
@@ -599,6 +607,7 @@ function push() {
           group: t.owner,
           failed: !!t.failed,
           size: grid ? (t.viewport?.width ?? null) : null,
+          live: isWatched(t),
           agent: t.owner && (t.agentName ?? 'Agent'),
           errors: t.errors.length,
           loading: t.wc.isLoading(),
@@ -931,6 +940,7 @@ const commands = {
     tab.wc.loadURL(popup.url).catch(() => {});
     return popup.opener ?? null;
   },
+  testViewport: ({ token, size }) => tabs.get(testTabs.get(token))?.setViewport({ ...size, exact: true }),
   testPermissions: ({ partition, list }) => {
     if (ISOLATED) testGrants.set(`test-${partition}`, new Set(list.map((p) => TEST_PERMISSIONS[p] ?? p)));
   },

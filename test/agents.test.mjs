@@ -181,6 +181,31 @@ test('Playwright scripts keep their time zone, permissions, popups and offline m
   }
 });
 
+test('watching a script does not move its clicks or change its page size', async () => {
+  process.env.PAIR_HOME = home;
+  if (process.env.CI) process.env.PAIR_ARGS = '--no-sandbox';
+  const { launch } = await import('../src/playwright.mjs');
+  const browser = await launch(chromium, { headless: false });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const pages = [await context.newPage(), await context.newPage()];
+    for (const page of pages) {
+      await page.goto(base);
+      await page.evaluate(() => addEventListener('mousedown', (e) => (window.hit = [e.clientX, e.clientY])));
+    }
+    for (const round of [1, 2]) {
+      for (const page of pages) {
+        await page.mouse.click(1200, 700);
+        assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight, ...window.hit]), [1440, 900, 1200, 700], `round ${round}`);
+        const shot = await page.screenshot();
+        assert.deepEqual([shot.readUInt32BE(16), shot.readUInt32BE(20)], [1440, 900]);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Playwright scripts run in it with separate contexts', async () => {
   process.env.PAIR_HOME = home;
   if (process.env.CI) process.env.PAIR_ARGS = '--no-sandbox';

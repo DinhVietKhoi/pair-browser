@@ -144,7 +144,7 @@ function drawGrid() {
         h('header', {}, h('i', {}), h('b', { title: t.url }, t.title || 'New tab'), h('span', { class: t.size ? 'dim size' : 'dim' }, t.size ? `${t.size} px` : t.agent ? `${t.agent}, ${t.label}` : t.label), t.errors > 0 && h('span', { class: 'pill bad' }, `${t.errors} ${t.errors === 1 ? 'error' : 'errors'}`),
           h('button', { class: 'quiet push', onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, 'Open'),
           h('button', { class: 'shut', 'aria-label': 'Remove from grid', title: 'Remove from grid', onclick: () => cmd('gridToggle', { id: t.id }) }, '×')),
-        h('div', { class: 'view' }, t.failed ? h('p', { class: 'dim' }, 'This page did not load.') : t.agent ? h('img', { alt: `Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
+        h('div', { class: 'view' }, t.failed ? h('p', { class: 'dim' }, 'This page did not load.') : t.live ? h('img', { alt: `Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
       if (t.color) el.style.setProperty('--tint', t.color);
       return el;
     }));

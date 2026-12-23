@@ -103,6 +103,7 @@ export async function launch(chromium, { headless = true } = {}) {
       if (viewport) {
         const resize = page.setViewportSize.bind(page);
         page.setViewportSize = async (size) => {
+          await command('testViewport', { token, size: { width: size.width, height: size.height } });
           await resize(size);
           if (deviceScaleFactor || isMobile) await cdp.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: deviceScaleFactor ?? 1, mobile: !!isMobile });
         };
