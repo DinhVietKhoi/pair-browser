@@ -37,6 +37,8 @@ export async function launch(chromium, { headless = true } = {}) {
   }
   const contexts = new Set();
   const root = remote.contexts()[0];
+  const byToken = new Map();
+  await shell.exposeFunction('pairLeave', (token) => byToken.get(token)?.() ?? true);
   const command = (name, value) => shell.evaluate(([n, v]) => window.pair.cmd(n, v), [name, value]);
   const findPage = async (match, ms = 10_000) => {
     for (const end = Date.now() + ms; ; await sleep(50)) {
@@ -92,12 +94,30 @@ export async function launch(chromium, { headless = true } = {}) {
       page.once('close', () => {
         pages.delete(page);
         sessions.delete(page);
+        byToken.delete(token);
       });
       page.close = async () => {
         const closed = page.isClosed() ? null : page.waitForEvent('close');
         await command('closeTest', { token });
         await closed;
       };
+      const emit = page.emit.bind(page);
+      const subscribe = () => {};
+      const listened = () => page.listeners('dialog').some((fn) => fn !== subscribe);
+      let leaving = true;
+      page.on('dialog', subscribe);
+      page.emit = (event, value, ...rest) => {
+        if (event !== 'dialog') return emit(event, value, ...rest);
+        if (value.type() !== 'beforeunload') return listened() && emit(event, value, ...rest);
+        (leaving ? value.accept() : value.dismiss()).catch(() => {});
+        return true;
+      };
+      byToken.set(token, async () => {
+        leaving = true;
+        if (listened())
+          leaving = await new Promise((answer) => emit('dialog', { type: () => 'beforeunload', message: () => '', defaultValue: () => '', page: () => page, accept: async () => answer(true), dismiss: async () => answer(false) }));
+        return leaving;
+      });
       page.context = () => context;
       Object.defineProperty(page, 'request', { value: request });
       if (viewport) {

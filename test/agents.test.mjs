@@ -210,6 +210,58 @@ test('watching a script does not move its clicks or change its page size', async
   }
 });
 
+test('scripts see true colours and answer the leave-page question', async () => {
+  process.env.PAIR_HOME = home;
+  if (process.env.CI) process.env.PAIR_ARGS = '--no-sandbox';
+  const { launch } = await import('../src/playwright.mjs');
+  const browser = await launch(chromium);
+  try {
+    const page = await (await browser.newContext()).newPage();
+    const ready = async () => {
+      await page.goto(base);
+      await page.evaluate(() => {
+        document.body.innerHTML = '<a href="/who">go</a>';
+        document.body.style.cssText = 'margin:0;height:600px;background:#1677ff';
+        addEventListener('mousedown', () => (window.hit = true));
+      });
+      await until('the page to take clicks', async () => {
+        await page.mouse.click(300, 300);
+        return page.evaluate(() => !!window.hit);
+      });
+      await page.evaluate(() => {
+        onbeforeunload = (e) => e.preventDefault();
+      });
+    };
+    await ready();
+    const shot = (await page.screenshot({ clip: { x: 200, y: 200, width: 4, height: 4 } })).toString('base64');
+    const colour = await page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const c = document.createElement('canvas').getContext('2d');
+      c.drawImage(img, 0, 0);
+      return [...c.getImageData(1, 1, 1, 1).data];
+    }, shot);
+    assert.deepEqual(colour, [22, 119, 255, 255]);
+    assert.equal(await page.evaluate(() => confirm('nobody listens')), false);
+    await page.goto(`${base}/who`);
+    assert.equal(new URL(page.url()).pathname, '/who');
+    for (const leave of [true, false]) {
+      await ready();
+      const seen = [];
+      page.once('dialog', (d) => {
+        seen.push(d.type());
+        return leave ? d.accept() : d.dismiss();
+      });
+      await page.click('a', { timeout: 5000 });
+      if (leave) await page.waitForURL('**/who');
+      assert.deepEqual([seen, new URL(page.url()).pathname], [['beforeunload'], leave ? '/who' : '/']);
+    }
+  } finally {
+    await browser.close();
+  }
+});
+
 test('Playwright scripts run in it with separate contexts', async () => {
   process.env.PAIR_HOME = home;
   if (process.env.CI) process.env.PAIR_ARGS = '--no-sandbox';

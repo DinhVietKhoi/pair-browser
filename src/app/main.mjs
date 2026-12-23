@@ -92,6 +92,7 @@ let connect = '';
 function prepare(partition, own) {
   if (prepared.has(partition)) return;
   prepared.add(partition);
+  const test = partition.startsWith('test-');
   const s = session.fromPartition(partition);
   s.setUserAgent(s.getUserAgent().replace(/\s(?:Electron|Pair Browser|pair-browser)\/\S+/gi, ''));
   s.webRequest.onBeforeRequest((d, done) => {
@@ -104,7 +105,7 @@ function prepare(partition, own) {
         return done({ cancel: true });
       }
     }
-    if (cancel || !own) return done({ cancel });
+    if (cancel || !own || test) return done({ cancel });
     if (d.resourceType === 'mainFrame' && guard.isDangerous(d.url)) {
       const tab = [...tabs.values()].find((t) => t.wc.id === d.webContentsId);
       if (tab) tab.danger = d.url;
@@ -113,13 +114,13 @@ function prepare(partition, own) {
     const page = d.frame?.top?.url || d.webContents?.getURL();
     done(ads.match(d, page) ?? {});
   });
-  if (own) {
+  if (test) s.registerPreloadScript({ type: 'frame', filePath: fileURLToPath(new URL('./test-preload.cjs', import.meta.url)) });
+  if (own && !test) {
     ads.watch(s);
     vault.watch(s);
   }
   handleDownloads(s, own, notify);
   const granted = (permission) => ['clipboard-sanitized-write', 'fullscreen'].includes(permission) || !!testGrants.get(partition)?.has(permission);
-  const test = partition.startsWith('test-');
   s.setPermissionCheckHandler((_wc, permission, origin) => (own && !test ? alreadyMayUse(origin, permission) : granted(permission)));
   s.setPermissionRequestHandler((wc, permission, done, details) => {
     if (!own || test) return done(granted(permission));
@@ -246,6 +247,13 @@ function openTestPopup(from, url) {
   return openTestTab(from.partition, token);
 }
 
+function mayLeave(tab) {
+  if (isTest(tab)) return tab.leave !== false;
+  if (tab.owner) return tab.answer?.accept ?? true;
+  if (process.env.PAIR_HIDDEN === '1') return true;
+  return dialog.showMessageBoxSync(win, { type: 'question', message: 'Leave this page?', detail: `Changes you made on ${hostOf(tab.wc.getURL())} may not be saved.`, buttons: ['Leave', 'Stay'], defaultId: 0, cancelId: 1 }) === 0;
+}
+
 const isTest = (tab) => tab.partition.startsWith('test-');
 const isWatched = (tab) => !!tab.owner || isTest(tab);
 
@@ -319,6 +327,9 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
       next.open(url).catch(() => {});
     }
     return { action: 'deny' };
+  });
+  tab.wc.on('will-prevent-unload', (e) => {
+    if (mayLeave(tab)) e.preventDefault();
   });
   tab.wc.on('will-navigate', (e, url) => {
     if (owner && !agentMayOpen(url)) e.preventDefault();
@@ -1351,6 +1362,12 @@ app.whenReady().then(() => {
   chrome.webContents.on('will-navigate', (e) => e.preventDefault());
   chrome.webContents.on('before-input-event', (e, input) => {
     if (isShortcut(input)) e.preventDefault();
+  });
+  ipcMain.on('test:leave', async (e) => {
+    const [token, id] = [...testTabs].find(([, i]) => tabs.get(i)?.wc === e.sender) ?? [];
+    const answer = token ? await chrome.webContents.executeJavaScript(`window.pairLeave?.(${JSON.stringify(token)})`).catch(() => true) : true;
+    if (tabs.has(id)) tabs.get(id).leave = answer !== false;
+    e.returnValue = null;
   });
   ipcMain.on('tab:waking', (e) => {
     const tab = [...tabs.values()].find((t) => t.wc === e.sender);

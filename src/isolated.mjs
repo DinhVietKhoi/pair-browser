@@ -23,7 +23,7 @@ export function startIsolated({ show = false, args = [] } = {}) {
     } catch {}
   }
   const home = mkdtempSync(join(tmpdir(), PREFIX));
-  const child = launchApp(args, { PAIR_HOME: home, PAIR_CONFIG: process.env.PAIR_CONFIG ?? join(HOME, 'config.mjs'), PAIR_ISOLATED: '1', PAIR_PARENT: String(process.pid), PAIR_HIDDEN: show ? '0' : '1' });
+  const child = launchApp(['--force-color-profile=srgb', ...args], { PAIR_HOME: home, PAIR_CONFIG: process.env.PAIR_CONFIG ?? join(HOME, 'config.mjs'), PAIR_ISOLATED: '1', PAIR_PARENT: String(process.pid), PAIR_HIDDEN: show ? '0' : '1' });
   child.on('error', () => {});
   const gone = new Promise((r) => child.once('exit', r));
   let stopped = null;
