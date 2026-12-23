@@ -568,7 +568,7 @@ const sentText = () => (state.agents.length ? 'Message copied. Paste it to your 
 
 const panes = {
   picks: {
-    label: 'For agent',
+    label: 'Notes',
     count: () => state.picks.length,
     key: () => [state.agents, state.connected, state.picks.map((p) => [p.id, p.state])],
     draw: () =>
@@ -586,7 +586,7 @@ const panes = {
               sent ? h('p', {}, p.note) : note,
               h('div', { class: 'row' },
                 !sent && h('button', { class: 'primary', onclick: () => cmd('sendPick', { id: p.id, note: note.value }).then(() => toast(sentText())) }, state.agents.length ? 'Send' : 'Copy for agent'),
-                h('button', { class: 'quiet', onclick: () => cmd('copyPick', { id: p.id, note: sent ? p.note : note.value }).then(() => toast('Copied')) }, 'Copy'),
+                (sent || state.agents.length > 0) && h('button', { class: 'quiet', onclick: () => cmd('copyPick', { id: p.id, note: sent ? p.note : note.value }).then(() => toast('Copied')) }, 'Copy'),
                 p.steps && h('button', { class: 'quiet', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = 'Running…'; const r = await cmd('replay', { id: p.id }); b.disabled = false; b.textContent = 'Run again'; toast(r?.error ?? `${r.done} steps done`); } }, 'Run again'),
                 p.shot && h('button', { class: 'quiet', onclick: () => cmd('showShot', { id: p.id }) }, 'Screenshot'),
                 h('button', { class: 'quiet push', onclick: () => cmd('dropPick', { id: p.id }) }, 'Remove')));
@@ -610,7 +610,7 @@ const panes = {
   },
   graphql: {
     label: 'Requests',
-    count: () => state.requests.length,
+    count: () => 0,
     key: () => [sift.value, state.requests.map((r) => [r.seq, r.status, r.ms]), state.mocks.map((m) => [m.operation, m.mode])],
     draw: () => {
       if (!state.requests.length) return empty('No requests yet', 'GraphQL and REST calls of this tab appear here with what was sent and returned. You can also fake their response.');
@@ -678,7 +678,7 @@ const panes = {
 
 function drawPanes() {
   render($('panes'), [pane, ...Object.values(panes).map((p) => p.count())], () =>
-    Object.entries(panes).map(([id, p]) => h('button', { role: 'tab', 'aria-selected': String(id === pane), onclick: () => { pane = id; if (id === 'storage') loadStored(true); draw(); } }, p.label, p.count() ? h('span', { class: `n${p.bad ? ' bad' : ''}` }, String(p.count())) : '')));
+    Object.entries(panes).map(([id, p]) => h('button', { role: 'tab', 'aria-selected': String(id === pane), onclick: () => { pane = id; if (id === 'storage') loadStored(true); draw(); } }, p.label, p.count() ? h('span', { class: `n${p.bad ? ' bad' : ''}` }, p.count() > 99 ? '99+' : String(p.count())) : '')));
   const key = JSON.stringify([pane, state.active, panes[pane].key()]);
   if (key === paneKey || (pane === 'storage' && $('pane').contains(document.activeElement) && document.activeElement.matches('textarea, input') && JSON.parse(paneKey)?.[0] === 'storage' && JSON.parse(paneKey)[1] === state.active)) return;
   const changedPane = paneKey && JSON.parse(paneKey)[0] !== pane;

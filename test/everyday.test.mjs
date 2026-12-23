@@ -527,6 +527,53 @@ test('a newer version is offered', async () => {
   assert.equal(await ui(`document.getElementById('update').textContent`), 'Update to 99.1.0');
 });
 
+test('no label is cut off or spills out of its button', async () => {
+  const send = await attach(/ui\/index\.html/, true);
+  await ui(`window.scan = (where) => {
+    const bad = [];
+    for (const el of document.querySelectorAll('button, .pill, [role=tab], h2, label, .agentline span')) {
+      const b = el.getBoundingClientRect();
+      if (!b.width || !el.checkVisibility()) continue;
+      const css = getComputedStyle(el);
+      const say = (why) => bad.push(where + ': "' + el.textContent.trim().slice(0, 30) + '" ' + why);
+      if (css.textOverflow !== 'ellipsis' && css.overflowX === 'visible' && (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 3) && css.display !== 'inline') say('spills');
+      for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
+        const c = getComputedStyle(up);
+        const r = up.getBoundingClientRect();
+        if (c.overflowX === 'auto' || c.overflowX === 'scroll') break;
+        if (c.overflowX !== 'visible' && (b.right > r.right + 1 || b.left < r.left - 1)) { say('is cut'); break; }
+      }
+      if (!el.closest('#tabs') && b.right > innerWidth + 1) say('is off screen');
+    }
+    return bad;
+  }; 0`);
+  const found = [];
+  for (const width of [900, 1180, 1200, 1440, 1920]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(150);
+    found.push(...(await ui(`(() => {
+      const keep = state; const was = pane; const out = [];
+      const p = (extra) => ({ id: 900, tab: 1, state: 'draft', note: '', url: 'http://localhost/', element: '<span>', text: 'Address 1:', shot: '/tmp/a.png', ...extra });
+      const steps = [{ do: 'click', target: { role: 'button', name: 'Save' } }];
+      const picks = [p({}), p({ id: 901, state: 'sent', note: 'Move it' }), p({ id: 902, state: 'received' }), p({ id: 903, kind: 'steps', steps }), p({ id: 904, kind: 'steps', steps, state: 'sent' }), p({ id: 905, kind: 'sketch', state: 'sent' })];
+      const errors = Array.from({ length: 120 }, (_, i) => ({ seq: i, kind: 'exception', count: 12, text: 'x' }));
+      const requests = [{ seq: 1, op: 'GET /a/very/long/path/that/goes/on/and/on/and/on', method: 'GET', path: '/a', status: 200, ms: 12345, errors: [], variables: {} }];
+      const progress = { title: 'Checkout', running: true, total: 120, rows: [{ id: 'C-1', title: 'Pay by card', status: 'fail', note: '{"accepted":false}' }] };
+      for (const agents of [[], ['Claude']]) for (const recording of [null, 12]) for (const connected of [false, true]) for (const id of Object.keys(panes)) {
+        state = { ...keep, dev: true, agents, connected, recording, picks, errors, requests, progress, update: { version: '10.12.14', phase: 'loading', percent: 88 } };
+        lastPick = 999; pane = id; paneKey = ''; draw(); out.push(...scan(innerWidth + ' ' + id + (recording ? ' recording' : '')));
+      }
+      state = { ...state, picks: [], agents: [], connected: false }; pane = 'picks'; paneKey = ''; draw(); out.push(...scan(innerWidth + ' guide'));
+      state = keep; pane = was; paneKey = ''; draw();
+      return [...new Set(out)];
+    })()`)));
+    for (const name of ['showProfiles', 'showSets', 'showPlaces', 'showLogins', 'showHistory', 'showDownloads', 'showSketch'])
+      found.push(...(await ui(`Promise.resolve(${name}()).then(() => { const r = scan(innerWidth + ' ${name}'); hide(); return r; })`)));
+  }
+  await send('Emulation.clearDeviceMetricsOverride');
+  assert.deepEqual(found, []);
+});
+
 test('open tabs come back after a restart, only the active one is loaded', async () => {
   await sleep(1000);
   const before = (await state()).tabs.filter((t) => t.url).map((t) => t.url);

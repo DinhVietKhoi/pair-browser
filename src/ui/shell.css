@@ -143,7 +143,7 @@ details summary span:first-child { flex: 1; min-width: 0; overflow: hidden; text
 .meter i { background: var(--good); } .meter i.bad { background: var(--bad); }
 #toast { position: fixed; right: 20px; bottom: 20px; width: 320px; background: var(--ink); color: var(--panel); padding: 9px 14px; border-radius: 10px; opacity: 0; transform: translateY(12px); pointer-events: none; transition: transform .2s; }
 #toast.on { opacity: 1; transform: none; }
-@media (max-width: 1180px) { #toast { width: 270px; } main { grid-template-columns: minmax(0, 1fr) 290px; } .seg button { padding: 3px 6px; } }
+@media (max-width: 1180px) { #toast { width: 270px; } main { grid-template-columns: minmax(0, 1fr) 320px; } .seg button { padding: 3px 6px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 #toast.on { pointer-events: auto; text-align: left; }
 #profile { display: flex; align-items: center; gap: 7px; height: 34px; max-width: 150px; padding: 0 11px; background: var(--panel); border: 1px solid var(--line); border-radius: 11px; -webkit-app-region: no-drag; }
@@ -240,3 +240,10 @@ body.grid main { grid-template-columns: minmax(0, 1fr); }
 .guide .agentline { margin: 8px 0 4px; }
 #update { height: 34px; padding: 0 12px; border-radius: 11px; background: var(--panel); border: 1px solid var(--good); color: var(--good); font-weight: 600; white-space: nowrap; -webkit-app-region: no-drag; }
 #update[hidden] { display: none; }
+.primary, .quiet, .pill { flex: none; white-space: nowrap; }
+.card > .row, .guide > .row { flex-wrap: wrap; row-gap: 4px; }
+#panes { gap: 0; }
+#panes button { flex: 1 1 auto; padding: 7px 3px; font-size: 12.5px; }
+@media (max-width: 1120px) { #sizes { display: none; } }
+@media (max-width: 1000px) { #pick span { display: none; } #pick { padding: 0 11px; } }
+.card > .row .quiet { padding-inline: 6px; } .card > .row .primary { padding-inline: 10px; }
