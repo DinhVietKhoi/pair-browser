@@ -48,7 +48,7 @@ It also fakes GraphQL responses (error, empty, slow) without code changes, shows
 - **Grid**: up to nine live tabs side by side (⌘⇧G), or one page at desktop, tablet and phone size.
 - **Commands**: type `>` in the address bar to open the page as another profile or on another environment, slow the network down, go offline, or switch light and dark.
 - **Requests** lists GraphQL and REST calls with what was sent and returned. Fake an error, an empty or a slow response with one click, or copy the call as cURL.
-- **Storage** shows cookies, local and session storage, and lets you change them. Agents have no tool for it.
+- **Storage** shows cookies, local and session storage, and lets you change them. Agents cannot open it, but `evaluate` reaches the storage of their own tabs.
 - **React components**: the official React DevTools (components and profiler) for the page, in its own window. The page reloads once when you open it.
 - **Record steps**: do something once, then run it again or hand the steps to your agent. Password, card, one-time-code and API-key fields are left out when the page marks or names them as such; look through the steps before you send them.
 - **Draw on a screenshot** (⌘⇧S): boxes, arrows, numbers and cover-ups, then send, copy or save.
@@ -145,13 +145,32 @@ On Windows and Linux use Ctrl; history is Ctrl+H. DevTools is Ctrl+Shift+I.
 | `get_selection` | What you picked, with your note |
 | `inspect` | Component, `file:line`, styles and size of an element |
 | `open`, `login_as`, `tabs`, `close` | Tabs and test accounts |
-| `act` | A list of clicks, typing, selects and key presses in one call |
+| `act` | A list of clicks, typing, selects, key presses, drags, file uploads and answers to confirm boxes in one call |
 | `snapshot`, `wait_for` | Read the page, wait for something |
 | `requests`, `console_errors` | GraphQL traffic and errors |
-| `mock_response` | Fake GraphQL responses |
+| `mock_response` | Fake GraphQL or REST responses |
+| `evaluate` | Run JavaScript in the agent's own tab |
+| `emulate` | Slow network or CPU, offline, time zone, reduced motion |
+| `measure` | Load times, layout shift, blocking time, memory, DOM size |
 | `screenshot`, `viewport`, `compare` | Images, sizes and before / after |
 
 Agents act only in their own tabs. Of yours, they can read the ones on hosts in `agentHosts`; everything else you browse is invisible to them. Tabs of a `private` profile are closed to them.
+
+Files to upload must be in the temp folder, `shotsDir` or a folder listed in `fileRoots`.
+
+### Tests in the background
+
+Add `--isolated` to the MCP command and each agent session gets its own hidden browser with empty cookies, deleted when the session ends. Several agents can then test at once. Add `--show` to watch. `config.mjs` still applies; saved profiles and their sign-ins do not.
+
+Playwright scripts run in it too. The file is in the app's data folder after the first start:
+
+```js
+import { launch } from '<data folder>/playwright.mjs';
+const browser = await launch(chromium); // instead of chromium.launch()
+const context = await browser.newContext();
+```
+
+Pages are ordinary Playwright pages. Contexts support pages, cookies, routes, init scripts, events, timeouts, viewport, `storageState` as an object and `baseURL`. There is no tracing, video or `waitForEvent` on the context.
 
 ## Configure
 

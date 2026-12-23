@@ -204,6 +204,19 @@
     if (!hit || !(box.contains(hit) || hit.contains(box) || hit.closest('label')?.control === el)) throw new Error(`covered by ${hit ? cut(hit.outerHTML.split('>')[0] + '>', 120) : 'the viewport edge'}`);
     return { x, y, what: describe(el) };
   };
+  const dropPoint = (target) => {
+    const r = hitBox(resolveOne(target)).getBoundingClientRect();
+    const x = (Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2;
+    const y = (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2;
+    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight || r.bottom < 0 || r.top > innerHeight) throw new Error('the place to drop on is off screen, make the viewport taller');
+    return { x, y };
+  };
+  const fileInput = (target) => {
+    const el = resolveOne(target);
+    const input = el.matches('input[type=file]') ? el : (el.querySelector('input[type=file]') ?? el.closest('label, .ant-upload')?.querySelector('input[type=file]') ?? (el.control?.type === 'file' ? el.control : null));
+    if (input?.disabled) throw new Error('element is disabled');
+    return input;
+  };
   const focusForFill = (target) => {
     let el = resolveOne(target);
     if (!/^(INPUT|TEXTAREA)$/.test(el.tagName) && !el.isContentEditable) el = el.querySelector('input, textarea, [contenteditable="true"]') ?? el;
@@ -454,7 +467,7 @@
   window.__pair = {
     cursor, hideCursor,
     overlay,
-    snapshot, point, focusForFill, readValue, selectInfo, nativeSelect, option, status, pick, record,
+    snapshot, point, dropPoint, fileInput, focusForFill, readValue, selectInfo, nativeSelect, option, status, pick, record,
     toasts: (from = 0) => ({ list: toasts.slice(from), total: toasts.length }),
     inspect: (target) => inspectEl(resolveOne(target)),
     box: (target) => { const el = resolveOne(target); el.scrollIntoView({ block: 'nearest', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }; },

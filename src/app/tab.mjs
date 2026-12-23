@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { nativeImage, WebContentsView } from 'electron';
-import { config, safePath } from './config.mjs';
+import { config, safePath, uploadPath } from './config.mjs';
 import { withSource } from './source.mjs';
 
 const LIB = readFileSync(new URL('./page-lib.js', import.meta.url), 'utf8');
@@ -45,6 +45,7 @@ export class Tab extends EventEmitter {
     super();
     Object.assign(this, { id, partition, label, owner, restore, viewport: null, zoom: 1, area: null });
     this.requests = [];
+    this.dialogs = [];
     this.errors = [];
     this.inflight = new Set();
     this.stuck = new Set();
@@ -144,6 +145,14 @@ export class Tab extends EventEmitter {
       return this.addError('console', [text, ...rest.slice(i)].join(' ').trim());
     }
     if (method === 'Log.entryAdded' && p.entry.level === 'error' && p.entry.source !== 'network') return this.addError('log', p.entry.text);
+    if (method === 'Page.javascriptDialogOpening' && this.owner) {
+      const answer = this.answer ?? {};
+      const accept = answer.accept ?? p.type !== 'confirm';
+      this.dialogs.push({ type: p.type, message: p.message.slice(0, 500), answer: accept ? 'accepted' : 'dismissed' });
+      return this.cdp('Page.handleJavaScriptDialog', { accept, ...(p.type === 'prompt' && { promptText: answer.text ?? p.defaultPrompt ?? '' }) });
+    }
+    if (method === 'Page.fileChooserOpened') return this.onChooser?.(p);
+    if (method === 'Input.dragIntercepted') return this.onDrag?.(p.data);
     if (method === 'Fetch.requestPaused') return this.onPaused(p);
     if (method === 'Network.requestWillBeSent') return this.onRequest(p);
     if (method === 'Network.responseReceived') {
@@ -179,7 +188,7 @@ export class Tab extends EventEmitter {
     if (method === 'Network.loadingFailed') {
       r.failed = p.canceled ? 'canceled' : p.errorText;
       if (!p.canceled) this.addError('network', `${r.gql?.[0]?.op ?? r.url.split('?')[0]}: ${p.errorText}`);
-    } else if (r.gql || r.status >= 400 || !this.owner) {
+    } else {
       const body = await this.cdp('Network.getResponseBody', { requestId: p.requestId }).then((b) => (b.base64Encoded ? '' : b.body), () => '');
       if (this.byId.get(p.requestId) !== r) return;
       r.body = body.slice(0, 200_000);
@@ -219,11 +228,11 @@ export class Tab extends EventEmitter {
     if (!isResponse) {
       mock.hits++;
       if (mock.delayMs) await sleep(mock.delayMs);
-      if (mock.mode === 'error' && mock.path) return reply(500, { message: 'Mocked error from Pair Browser' });
+      if (mock.mode === 'error' && mock.path) return reply(mock.status ?? 500, { message: mock.message ?? 'Mocked error from Pair Browser' });
       if (mock.mode === 'error') return reply(200, { data: null, errors: [{ message: mock.message ?? 'Mocked error from Pair Browser' }] });
       if (mock.mode === 'http_error') return reply(mock.status ?? 500, { message: mock.message ?? 'Internal Server Error' });
       if (mock.mode === 'network_error') return this.cdp('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionFailed' });
-      if (mock.mode === 'data') return reply(200, { data: mock.data });
+      if (mock.mode === 'data') return reply(mock.status ?? 200, mock.path ? (mock.data ?? null) : { data: mock.data });
       return go();
     }
     if (mock.mode !== 'empty') return go();
@@ -343,6 +352,87 @@ export class Tab extends EventEmitter {
     return p.what;
   }
 
+  async upload(target, files) {
+    const list = files.map(uploadPath);
+    const found = await this.cdp('Runtime.evaluate', { expression: `__pair.fileInput(${JSON.stringify(target)})` });
+    if (found.exceptionDetails) throw new Error(found.exceptionDetails.exception.description.split('\n')[0].replace(/^Error: /, ''));
+    if (found.result.objectId) {
+      await this.cdp('DOM.setFileInputFiles', { files: list, objectId: found.result.objectId });
+      return { what: `${list.length} file(s)` };
+    }
+    await this.cdp('Page.setInterceptFileChooserDialog', { enabled: true });
+    try {
+      const chooser = new Promise((resolve) => (this.onChooser = resolve));
+      await this.click(target);
+      const opened = await Promise.race([chooser, sleep(5000)]);
+      if (!opened) throw new Error('that element did not open a file chooser');
+      await this.cdp('DOM.setFileInputFiles', { files: list, backendNodeId: opened.backendNodeId });
+    } finally {
+      this.onChooser = null;
+      await this.cdp('Page.setInterceptFileChooserDialog', { enabled: false }).catch(() => {});
+    }
+    return { what: `${list.length} file(s)` };
+  }
+
+  async dropFiles(target, files) {
+    const data = { items: [], files: files.map(uploadPath), dragOperationsMask: 1 };
+    const { x, y, what } = await this.at(target);
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await this.cdp('Input.dispatchDragEvent', { type, x, y, data });
+    return { what };
+  }
+
+  async drag(target, to) {
+    const a = await this.at(target);
+    await this.showCursor(a);
+    await this.cdp('Input.setInterceptDrags', { enabled: true });
+    let data = null;
+    this.onDrag = (d) => (data = d);
+    let down = false;
+    try {
+      await this.mouse('mouseMoved', a.x, a.y);
+      await this.mouse('mousePressed', a.x, a.y, { button: 'left', buttons: 1, clickCount: 1 });
+      down = true;
+      await sleep(60);
+      for (const d of [4, 9, 14]) await this.mouse('mouseMoved', a.x + d, a.y + d / 2, { button: 'left', buttons: 1 });
+      await sleep(120);
+      const b = await this.call('dropPoint', to);
+      if (data) for (const type of ['dragEnter', 'dragOver', 'drop']) await this.cdp('Input.dispatchDragEvent', { type, x: b.x, y: b.y, data });
+      else {
+        for (let i = 1; i <= 12; i++) {
+          await this.mouse('mouseMoved', a.x + ((b.x - a.x) * i) / 12, a.y + ((b.y - a.y) * i) / 12, { button: 'left', buttons: 1 });
+          await sleep(16);
+        }
+        await sleep(80);
+      }
+      await this.mouse('mouseReleased', b.x, b.y, { button: 'left', clickCount: 1 });
+      down = false;
+      await this.showCursor(b);
+      return { what: a.what };
+    } finally {
+      this.onDrag = null;
+      if (down) await this.mouse('mouseReleased', a.x, a.y, { button: 'left', clickCount: 1 }).catch(() => {});
+      await this.cdp('Input.setInterceptDrags', { enabled: false }).catch(() => {});
+    }
+  }
+
+  async evaluate(source) {
+    const code = /^\s*(async\s+)?(function\b|\([^()]*\)\s*=>|\w+\s*=>)/.test(source) ? `(${source})()` : source;
+    const r = await Promise.race([
+      this.cdp('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true, replMode: /^\s*(await|const|let|class)\b/.test(source) }),
+      sleep(15_000).then(() => { throw new Error('the script took over 15 seconds'); })
+    ]);
+    if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception?.description ?? r.exceptionDetails.text).slice(0, 1000));
+    const text = JSON.stringify(r.result.value) ?? r.result.type;
+    return text.length > 20_000 ? { cut: true, value: text.slice(0, 20_000) } : { value: r.result.value ?? null };
+  }
+
+  async emulate({ network, cpu, timezone, reduced_motion: calm }) {
+    if (network) await this.setSpeed(network === 'normal' ? null : network);
+    if (cpu) await this.cdp('Emulation.setCPUThrottlingRate', { rate: cpu });
+    if (timezone !== undefined) await this.cdp('Emulation.setTimezoneOverride', { timezoneId: timezone });
+    if (calm !== undefined) await this.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: calm ? 'reduce' : '' }] });
+  }
+
   async press(combo) {
     const parts = combo.split('+');
     const key = parts.pop() || '+';
@@ -415,6 +505,9 @@ export class Tab extends EventEmitter {
       case 'select': return this.select(s.target, s.value);
       case 'press': if (s.target) await this.call('focusForFill', s.target); await this.press(String(s.value)); return {};
       case 'hover': { const p = await this.at(s.target, { allowDisabled: true }); await this.showCursor(p); await this.mouse('mouseMoved', p.x, p.y); await sleep(350); return { what: p.what }; }
+      case 'upload': return this.upload(s.target, s.files ?? []);
+      case 'drop': return this.dropFiles(s.target, s.files ?? []);
+      case 'drag': return this.drag(s.target, s.to);
       case 'scroll': await this.call('scroll', s.target ?? null, s.value === undefined ? undefined : Number(s.value)); return {};
       case 'back': this.wc.navigationHistory.goBack(); return {};
       case 'reload': this.wc.reload(); await sleep(200); return {};
@@ -426,10 +519,12 @@ export class Tab extends EventEmitter {
     const before = await this.call('snapshot', { maxChars: 40_000, maxRows: 50 });
     const toastFrom = (await this.call('toasts')).total;
     const mark = this.mark();
+    this.dialogs = [];
     const done = [];
     let failed = null;
     for (const [i, s] of steps.entries()) {
       try {
+        this.answer = s.dialog ? { accept: s.dialog === 'accept', text: s.dialog_text } : null;
         const r = await this.step(s);
         await sleep(60);
         const st = await this.settle(timeout, { fresh: s.do === 'reload' || s.do === 'back' });
@@ -454,6 +549,7 @@ export class Tab extends EventEmitter {
       url: after.url,
       added: cap(added, 40),
       removed: cap(removed, 12),
+      ...(this.dialogs.length && { dialogs: this.dialogs }),
       ...(toast.list.length && { toasts: toast.list }),
       requests: this.listRequests({ since: mark }).map((r) => `${r.op} ${r.status}${r.errors ? ' ERROR: ' + r.errors.join('; ') : ''}`),
       ...(this.errors.some((e) => e.seq > mark) && { errors: this.errors.filter((e) => e.seq > mark).map((e) => `${e.kind}: ${e.text.slice(0, 300)}`) }),

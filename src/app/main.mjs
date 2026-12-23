@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createEndpoint, HOME, LAUNCH } from '../shared-paths.mjs';
 import { createAdblock } from './adblock.mjs';
 import { startBridge } from './bridge.mjs';
-import { config, DOWNLOADS, SHOTS } from './config.mjs';
+import { config, DOWNLOADS, ISOLATED, SHOTS } from './config.mjs';
 import { addBookmarks, clearHistory, contextMenu, handleDownloads, isBookmarked, lastSession, alreadyMayUse, dropBookmark, dropSet, listSets, saveSet, forget, keepIcon, listBookmarks, listDownloads, listHistory, mayUse, recent, store, suggest, toggleBookmark, visited } from './daily.mjs';
 import { compare } from './compare.mjs';
 import { calc, cleanUrl, ENGINES, searchUrl, siteSearch } from './find.mjs';
@@ -23,6 +23,8 @@ import { pathOf, Tab } from './tab.mjs';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
 if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+
+if (ISOLATED && process.env.PAIR_HIDDEN === '1') app.disableHardwareAcceleration();
 
 const MAC = process.platform === 'darwin';
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -54,7 +56,8 @@ let seq = 0;
 const ads = createAdblock({ isExempt: agentMayOpen });
 const asleep = new Map();
 const closed = [];
-const SLEEP_AFTER = (config.sleepAfterMinutes ?? 10) * 60_000;
+const SLEEP_AFTER = ISOLATED ? Infinity : (config.sleepAfterMinutes ?? 10) * 60_000;
+const testTabs = new Map();
 const settings = store('settings', {});
 const engine = () => (Object.hasOwn(ENGINES, settings.get().engine ?? '') ? settings.get().engine : 'google');
 const sync = createSync({ onChange: () => push() });
@@ -894,6 +897,17 @@ const commands = {
     tab.floating = now === 'on';
     push();
   },
+  testTab: async ({ partition, token }) => {
+    if (!ISOLATED) return;
+    const tab = newTab({ partition: `test-${partition}`, label: 'Test' });
+    testTabs.set(token, tab.id);
+    await tab.ready;
+    await tab.wc.loadURL(`about:blank#${token}`);
+  },
+  closeTest: ({ token }) => {
+    if (testTabs.has(token)) closeTab(testTabs.get(token), true);
+    testTabs.delete(token);
+  },
   sleepNow: () => sleepIdle(0),
   history: ({ text }) => listHistory(text),
   forget: ({ url }) => {
@@ -1054,6 +1068,15 @@ const check = (url) => {
   if (!agentMayOpen(url)) throw new Error('host not in agentHosts (config.mjs)');
 };
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const MEASURE = `(async () => {
+  const seen = (type) => new Promise((r) => { const all = []; try { new PerformanceObserver((l) => all.push(...l.getEntries())).observe({ type, buffered: true }); } catch {} setTimeout(() => r(all), 300); });
+  const [lcp, shifts, tasks] = await Promise.all(['largest-contentful-paint', 'layout-shift', 'longtask'].map(seen));
+  const nav = performance.getEntriesByType('navigation')[0];
+  const files = performance.getEntriesByType('resource');
+  const ms = (n) => (n === undefined ? null : Math.round(n));
+  return { ttfb_ms: ms(nav?.responseStart), first_paint_ms: ms(performance.getEntriesByName('first-contentful-paint')[0]?.startTime), largest_paint_ms: ms(lcp.at(-1)?.startTime), layout_shift: Math.round(shifts.filter((s) => !s.hadRecentInput).reduce((a, s) => a + s.value, 0) * 1000) / 1000, load_ms: ms(nav?.loadEventEnd), long_tasks: tasks.length, blocking_ms: ms(tasks.reduce((a, t) => a + Math.max(0, t.duration - 50), 0)), requests: files.length, transferred_kb: Math.round(files.reduce((a, f) => a + f.transferSize, 0) / 1024) };
+})()`;
 const own = (chain) => chain.filter((c) => c.at || /^[A-Z]/.test(c.name));
 
 async function view(tab, settled) {
@@ -1064,7 +1087,7 @@ async function view(tab, settled) {
 function installMcp() {
   const command = process.env.APPIMAGE ?? process.execPath;
   const script = app.isPackaged ? join(HOME, 'mcp.mjs') : join(ROOT, 'src', 'mcp', 'server.mjs');
-  if (app.isPackaged) copyFileSync(join(ROOT, 'dist', 'mcp.mjs'), script);
+  if (app.isPackaged) for (const name of ['mcp.mjs', 'playwright.mjs']) copyFileSync(join(ROOT, 'dist', name), join(HOME, name));
   writeFileSync(LAUNCH, JSON.stringify({ command, args: app.isPackaged ? [] : [ROOT] }));
   const quote = (s) => (process.platform === 'win32' ? `"${s}"` : `'${s.replaceAll("'", "'\\''")}'`);
   return `claude mcp add pair-browser -s user -e ELECTRON_RUN_AS_NODE=1 -- ${quote(command)} ${quote(script)}`;
@@ -1155,6 +1178,7 @@ const tools = {
   },
   async screenshot(client, { tab, path, target, full, widths, theme }) {
     const t = widths || theme ? writable(client, tab) : readable(client, tab);
+    if (blank(t) || t.failed) throw new Error('no page is loaded in this tab, open a page first');
     if (theme) await t.setTheme(theme);
     if (!widths) return { files: [await t.shot({ path, target, full })] };
     const before = t.viewport;
@@ -1188,8 +1212,31 @@ const tools = {
   },
   async mock_response(client, { tab, mocks }) {
     const t = writable(client, tab);
-    await t.setMocks(mocks.map(({ delay_ms: delayMs, ...m }) => ({ ...m, delayMs: delayMs ?? (m.mode === 'slow' ? 3000 : undefined) })));
-    return { active: t.mocks.map((m) => `${m.operation}: ${m.mode}`) };
+    await t.setMocks(mocks.map(({ delay_ms: delayMs, ...m }) => ({ ...m, ...(m.path && { method: (m.method ?? 'GET').toUpperCase() }), delayMs: delayMs ?? (m.mode === 'slow' ? 3000 : undefined) })));
+    return { active: t.mocks.map((m) => `${m.operation ?? `${m.method} ${m.path}`}: ${m.mode}`) };
+  },
+  async evaluate(client, { tab, script }) {
+    const t = writable(client, tab);
+    check(t.wc.getURL());
+    return { tab: t.id, ...(await t.evaluate(script)) };
+  },
+  async emulate(client, { tab, ...rest }) {
+    const t = writable(client, tab);
+    await t.emulate(rest);
+    return { tab: t.id, active: rest };
+  },
+  async measure(client, { tab }) {
+    const t = writable(client, tab);
+    if (blank(t) || t.failed) throw new Error('no page is loaded in this tab, open a page first');
+    check(t.wc.getURL());
+    t.wc.reload();
+    await sleep(200);
+    await t.settle(undefined, { fresh: true });
+    const { value } = await t.evaluate(MEASURE);
+    await t.cdp('Performance.enable');
+    const { metrics } = await t.cdp('Performance.getMetrics');
+    const of = (name) => metrics.find((m) => m.name === name)?.value;
+    return { tab: t.id, ...value, js_heap_mb: Math.round(of('JSHeapUsedSize') / 1e5) / 10, dom_nodes: of('Nodes'), listeners: of('JSEventListeners') };
   },
   compare: (_client, { before, after }) => compare(before, after),
   async tabs(client) {
@@ -1267,10 +1314,21 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('cmd', (e, name, args) => (e.sender === chrome.webContents && Object.hasOwn(commands, name) ? commands[name](args ?? {}) : undefined));
   Menu.setApplicationMenu(Menu.buildFromTemplate([...(MAC ? [{ role: 'appMenu' }] : []), { role: 'editMenu' }, { role: 'windowMenu' }]));
-  if (config.checkUpdates) updater.start();
-  ads.start();
-  sync.start();
-  guard.start();
+  if (ISOLATED) {
+    const parent = Number(process.env.PAIR_PARENT);
+    setInterval(() => {
+      try {
+        process.kill(parent, 0);
+      } catch (e) {
+        if (e.code === 'ESRCH') app.quit();
+      }
+    }, 2000);
+  } else {
+    if (config.checkUpdates) updater.start();
+    ads.start();
+    sync.start();
+    guard.start();
+  }
   if (!hidden || lastSession.get().tabs.length) restoreSession();
   setInterval(() => sleepIdle().catch(() => {}), 60_000);
   startBridge(createEndpoint(), tools, (client) => {
@@ -1279,7 +1337,7 @@ app.whenReady().then(() => {
     push();
   }, redact);
   setInterval(refreshServers, 15_000);
-  if (config.progress) {
+  if (config.progress && !ISOLATED) {
     setInterval(readProgress, 3000);
     readProgress();
   }

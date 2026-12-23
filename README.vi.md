@@ -115,6 +115,22 @@ Chạy từ mã nguồn (Node 22 trở lên): `npm install` rồi `npm start`.
 
 Phím tắt, danh sách tool, bảo mật và cách tìm số dòng: xem [README tiếng Anh](README.md).
 
+## Test chạy nền
+
+Thêm `--isolated` vào lệnh MCP thì mỗi phiên agent có một browser ẩn riêng, cookie trống, xong phiên là xoá. Nhiều agent test cùng lúc được. Thêm `--show` nếu muốn nhìn. `config.mjs` vẫn áp dụng, còn profile đã lưu và phiên đăng nhập thì không.
+
+Agent bấm, gõ, kéo thả, upload file, trả lời hộp confirm, giả response GraphQL / REST, bóp mạng và CPU, chạy JavaScript trong tab của nó và đo tốc độ tải trang. File upload phải nằm trong thư mục temp, `shotsDir` hoặc `fileRoots`.
+
+Script Playwright cũng chạy được, file nằm trong thư mục dữ liệu của app sau lần mở đầu tiên:
+
+```js
+import { launch } from '<thư mục dữ liệu>/playwright.mjs';
+const browser = await launch(chromium); // thay cho chromium.launch()
+const context = await browser.newContext();
+```
+
+Trang là trang Playwright bình thường. Context hỗ trợ pages, cookies, routes, init script, sự kiện, timeout, viewport, `storageState` dạng object và `baseURL`. Chưa có tracing, video và `waitForEvent` trên context.
+
 ## Cấu hình
 
 Chưa cấu hình thì agent chỉ mở được localhost. Muốn cho thêm host, chặn production, đăng nhập bằng tài khoản test hay hiện tiến độ test thì copy [`config.example.mjs`](config.example.mjs) vào:

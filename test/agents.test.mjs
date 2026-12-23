@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { chromium } from 'playwright-core';
+
+const ROOT = fileURLToPath(new URL('../', import.meta.url));
+const home = mkdtempSync(join(tmpdir(), 'pair-base-'));
+const env = { ...process.env, PAIR_HOME: home, ...(process.env.CI && { PAIR_ARGS: '--no-sandbox' }) };
+const instances = () => readdirSync(tmpdir()).filter((n) => n.startsWith('pair-agent-'));
+const before0 = instances();
+const mine = () => instances().filter((n) => !before0.includes(n));
+let web;
+let base;
+let a;
+let b;
+
+async function agent() {
+  const c = new Client({ name: 'test', version: '1' });
+  await c.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'src/mcp/server.mjs'), '--isolated'], env, stderr: 'inherit' }));
+  const call = async (name, args = {}) => {
+    const r = await c.callTool({ name, arguments: args }, undefined, { timeout: 60_000 });
+    return { error: !!r.isError, text: r.content[0].text, json: () => JSON.parse(r.content[0].text.split('\n')[0]) };
+  };
+  return { call, close: () => c.close(), read: async (id) => (await call('evaluate', { script: `document.getElementById('${id}').textContent` })).json().value };
+}
+const until = async (what, fn) => {
+  for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await fn()) return;
+  throw new Error(`waited 10 s for ${what}`);
+};
+
+before(async () => {
+  web = createServer((q, r) => {
+    if (q.url === '/api/items') return r.writeHead(200, { 'content-type': 'application/json' }).end('["real"]');
+    if (q.url === '/who') return r.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Who</title><p id="who">${q.headers.cookie ?? 'nobody'}</p>`);
+    r.writeHead(200, { 'content-type': 'text/html' }).end(readFileSync(new URL('./fixtures/tools.html', import.meta.url)));
+  });
+  await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${web.address().port}`;
+  writeFileSync(join(home, 'launch.json'), JSON.stringify({ command: createRequire(import.meta.url)('electron'), args: [ROOT] }));
+  writeFileSync(join(home, 'one.txt'), 'hello');
+  mkdirSync(join(home, '.ssh'));
+  writeFileSync(join(home, '.ssh', 'key'), 'secret');
+  [a, b] = [await agent(), await agent()];
+});
+after(async () => {
+  await a?.close();
+  await b?.close();
+  web?.close();
+  await until('private browsers to be deleted', () => !mine().length);
+  rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+});
+
+test('each isolated agent has its own browser and cookies', async () => {
+  const [x, y] = await Promise.all([a.call('open', { url: base }), b.call('open', { url: base })]);
+  assert.ok(!x.error && !y.error, x.text + y.text);
+  assert.equal(mine().length, 2);
+  await a.call('evaluate', { script: `document.cookie = 'who=a'` });
+  assert.equal((await b.call('evaluate', { script: 'document.cookie' })).json().value, '');
+});
+
+test('screenshots work in a hidden browser, and an empty tab says so at once', async () => {
+  const shot = await b.call('screenshot', { widths: [1200, 390], path: join(home, 'shot.png') });
+  assert.ok(!shot.error, shot.text);
+  const [wide, narrow] = shot.json().files.map((f) => readFileSync(f).readUInt32BE(16));
+  assert.ok(wide > narrow * 2.5, `${wide} ${narrow}`);
+  await b.call('open', { url: 'http://127.0.0.1:9/', new_tab: true });
+  assert.match((await b.call('screenshot')).text, /open a page first/);
+  assert.match((await b.call('measure')).text, /open a page first/);
+});
+
+test('files reach a file input, a chooser button and a drop zone', async () => {
+  const files = [join(home, 'one.txt')];
+  for (const [step, want] of [[{ do: 'upload', target: '#plain', files }, 'input: one.txt 5'], [{ do: 'upload', target: '#chooser', files }, 'chooser: one.txt 5'], [{ do: 'drop', target: '#zone', files }, 'zone: one.txt 5']]) {
+    const r = await a.call('act', { steps: [step] });
+    assert.ok(r.json().ok, r.text);
+    assert.equal(await a.read('files'), want);
+  }
+  assert.match((await a.call('act', { steps: [{ do: 'upload', target: '#plain', files: [join(home, '.ssh', 'key')] }] })).text, /hidden files/);
+  assert.match((await a.call('act', { steps: [{ do: 'upload', target: '#plain', files: [join(ROOT, 'package.json')] }] })).text, /must be in/);
+});
+
+test('drag works for HTML drag and drop and for pointer events', async () => {
+  const r = await a.call('act', { steps: [{ do: 'drag', target: '#card', to: '#column' }, { do: 'drag', target: '#handle', to: '#zone' }] });
+  assert.ok(r.json().ok, r.text);
+  assert.equal(await a.read('column'), 'Got card-1');
+  assert.equal(await a.read('handle'), 'Moved');
+});
+
+test('confirm boxes are dismissed unless the step accepts', async () => {
+  const no = await a.call('act', { steps: [{ do: 'click', target: '#ask' }] });
+  assert.deepEqual(no.json().dialogs, [{ type: 'confirm', message: 'Delete this?', answer: 'dismissed' }]);
+  assert.equal(await a.read('said'), 'kept');
+  await a.call('act', { steps: [{ do: 'click', target: '#ask', dialog: 'accept' }] });
+  assert.equal(await a.read('said'), 'deleted');
+});
+
+test('REST mocks, offline and measuring', async () => {
+  const load = async () => {
+    await a.call('act', { steps: [{ do: 'click', target: '#rest' }] });
+    return a.read('items');
+  };
+  assert.equal(await load(), '200 ["real"]');
+  assert.equal((await a.call('requests', { all: true, body: true })).json().requests.at(-1).body, '["real"]');
+  await a.call('mock_response', { mocks: [{ path: '/api/items', mode: 'data', data: ['fake'] }] });
+  assert.equal(await load(), '200 ["fake"]');
+  await a.call('mock_response', { mocks: [{ path: '/api/items', mode: 'error', status: 403, message: 'No' }] });
+  assert.equal(await load(), '403 {"message":"No"}');
+  await a.call('mock_response', { mocks: [] });
+  await a.call('emulate', { network: 'offline' });
+  assert.equal(await load(), 'no network');
+  await a.call('emulate', { network: 'normal', cpu: 4, timezone: 'Asia/Tokyo' });
+  assert.equal((await a.call('evaluate', { script: 'Intl.DateTimeFormat().resolvedOptions().timeZone' })).json().value, 'Asia/Tokyo');
+  assert.equal((await a.call('evaluate', { script: 'Promise.resolve(7)' })).json().value, 7);
+  assert.equal((await a.call('evaluate', { script: 'const n = await Promise.resolve(8); n' })).json().value, 8);
+  const m = (await a.call('measure')).json();
+  assert.ok(m.dom_nodes > 10 && m.js_heap_mb > 0 && m.first_paint_ms > 0, JSON.stringify(m));
+});
+
+test('Playwright scripts run in it with separate contexts', async () => {
+  process.env.PAIR_HOME = home;
+  if (process.env.CI) process.env.PAIR_ARGS = '--no-sandbox';
+  const { launch } = await import('../src/playwright.mjs');
+  const browser = await launch(chromium);
+  try {
+    const [one, two] = [await browser.newContext({ viewport: { width: 900, height: 700 } }), await browser.newContext()];
+    await one.addCookies([{ name: 'who', value: 'one', url: base }]);
+    const [p, q] = [await one.newPage(), await two.newPage()];
+    await p.goto(`${base}/who`);
+    await q.goto(`${base}/who`);
+    assert.equal(await p.locator('#who').innerText(), 'who=one');
+    assert.equal(await q.locator('#who').innerText(), 'nobody');
+    assert.equal(await p.evaluate('innerWidth'), 900);
+    assert.ok((await one.cookies()).some((c) => c.name === 'who'));
+    await one.route('**/api/items', (r) => r.fulfill({ body: 'routed' }));
+    await p.goto(base);
+    await p.getByRole('button', { name: 'Load' }).click();
+    await p.getByText('200 routed').waitFor();
+    await p.locator('#plain').setInputFiles(join(home, 'one.txt'));
+    assert.equal(await p.locator('#files').innerText(), 'input: one.txt 5');
+    assert.ok((await p.screenshot()).length > 1000);
+    await one.close();
+    assert.equal(p.isClosed(), true);
+    assert.equal(browser.contexts().length, 1);
+  } finally {
+    await browser.close();
+  }
+  assert.ok(existsSync(join(home, 'launch.json')));
+});

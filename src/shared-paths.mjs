@@ -10,13 +10,12 @@ const appData = {
 
 export const HOME = process.env.PAIR_HOME ?? join(appData(), 'pair-browser');
 export const LAUNCH = join(HOME, 'launch.json');
-const PIPE = join(HOME, 'pipe-name');
 
 export function createEndpoint() {
   if (process.platform !== 'win32') return join(HOME, 'bridge.sock');
   const name = `\\\\.\\pipe\\pair-browser-${randomBytes(16).toString('hex')}`;
-  writeFileSync(PIPE, name);
+  writeFileSync(join(HOME, 'pipe-name'), name);
   return name;
 }
 
-export const findEndpoint = () => (process.platform === 'win32' ? readFileSync(PIPE, 'utf8') : join(HOME, 'bridge.sock'));
+export const findEndpoint = (home = HOME) => (process.platform === 'win32' ? readFileSync(join(home, 'pipe-name'), 'utf8') : join(home, 'bridge.sock'));

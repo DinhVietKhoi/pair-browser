@@ -1,0 +1,22 @@
+<!doctype html><title>Tools</title>
+<input type="file" id="plain" multiple><p id="files"></p>
+<button id="chooser">Attach</button>
+<div id="zone" style="width:200px;height:60px;background:#eee">Drop here</div>
+<div id="card" draggable="true" style="width:80px;height:30px;background:#cde">Card</div>
+<div id="column" style="width:200px;height:60px;background:#dec">Column</div>
+<div id="handle" style="position:absolute;left:400px;top:20px;width:40px;height:40px;background:#fc9">Handle</div>
+<button id="ask">Delete</button><p id="said"></p>
+<button id="rest">Load</button><p id="items"></p>
+<script>
+const show = (from, list) => (files.textContent = `${from}: ${[...list].map((f) => `${f.name} ${f.size}`).join(', ')}`);
+plain.onchange = () => show('input', plain.files);
+chooser.onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.onchange = () => show('chooser', i.files); i.click(); };
+zone.ondragover = (e) => e.preventDefault();
+zone.ondrop = (e) => { e.preventDefault(); show('zone', e.dataTransfer.files); };
+card.ondragstart = (e) => e.dataTransfer.setData('text/plain', 'card-1');
+column.ondragover = (e) => e.preventDefault();
+column.ondrop = (e) => { e.preventDefault(); column.textContent = `Got ${e.dataTransfer.getData('text/plain')}`; };
+handle.onpointerdown = (e) => { handle.setPointerCapture(e.pointerId); handle.onpointermove = (m) => (handle.style.left = `${m.clientX - 20}px`, handle.style.top = `${m.clientY - 20}px`); handle.onpointerup = () => (handle.onpointermove = null, handle.textContent = 'Moved'); };
+ask.onclick = () => (said.textContent = confirm('Delete this?') ? 'deleted' : 'kept');
+rest.onclick = () => fetch('/api/items').then(async (r) => (items.textContent = `${r.status} ${await r.text()}`), () => (items.textContent = 'no network'));
+</script>
