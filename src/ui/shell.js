@@ -660,7 +660,7 @@ const panes = {
   },
   tests: {
     label: 'Tests',
-    count: () => state.progress?.total,
+    count: () => 0,
     key: () => state.progress,
     draw: () => {
       const p = state.progress;

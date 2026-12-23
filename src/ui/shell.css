@@ -244,6 +244,8 @@ body.grid main { grid-template-columns: minmax(0, 1fr); }
 .card > .row, .guide > .row { flex-wrap: wrap; row-gap: 4px; }
 #panes { gap: 0; }
 #panes button { flex: 1 1 auto; padding: 7px 3px; font-size: 12.5px; }
+@media (max-width: 1180px) { #panes button { padding: 7px 1px; font-size: 12px; } }
 @media (max-width: 1120px) { #sizes { display: none; } }
 @media (max-width: 1000px) { #pick span { display: none; } #pick { padding: 0 11px; } }
 .card > .row .quiet { padding-inline: 6px; } .card > .row .primary { padding-inline: 10px; }
+.agentline { flex-wrap: wrap; }
