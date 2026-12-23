@@ -49,8 +49,7 @@ let chrome;
 let area;
 let active = null;
 let seq = 0;
-const useEarly = () => [...tabs.values()].filter((t) => !t.owner).forEach((t) => t.ready.then(() => t.useEarly(ads.earlyScript())).catch(() => {}));
-const ads = createAdblock({ isExempt: agentMayOpen, onReady: useEarly });
+const ads = createAdblock({ isExempt: agentMayOpen });
 const asleep = new Map();
 const closed = [];
 const SLEEP_AFTER = (config.sleepAfterMinutes ?? 10) * 60_000;
@@ -218,7 +217,7 @@ function restoreSession() {
 
 function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner = null, isPrivate = false, temporary = false, background = false, restore = null } = {}) {
   prepare(partition, !owner);
-  const tab = new Tab({ id, partition, label, owner, early: owner ? null : ads.earlyScript(), restore });
+  const tab = new Tab({ id, partition, label, owner, restore });
   tab.private = isPrivate || temporary;
   tab.temporary = temporary;
   tab.seen = Date.now();
@@ -951,7 +950,6 @@ const commands = {
   },
   ads: async () => {
     await ads.toggle();
-    useEarly();
     push();
     const tab = tabs.get(active);
     if (tab && !tab.owner) tab.wc.reload();
@@ -1208,7 +1206,7 @@ app.whenReady().then(() => {
   });
   ipcMain.on('tab:waking', (e) => {
     const tab = [...tabs.values()].find((t) => t.wc === e.sender);
-    e.returnValue = tab?.waking ? { ...tab.waking, early: tab.early } : null;
+    e.returnValue = tab?.waking ?? null;
     if (tab) tab.waking = null;
   });
   ipcMain.handle('cmd', (e, name, args) => (e.sender === chrome.webContents && Object.hasOwn(commands, name) ? commands[name](args ?? {}) : undefined));

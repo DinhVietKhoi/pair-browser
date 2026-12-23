@@ -106,12 +106,13 @@ function drawTab(t) {
     t.sound && h('button', { class: 'shut', 'aria-label': t.sound === 'on' ? 'Mute tab' : 'Unmute tab', title: t.sound === 'on' ? 'Mute tab' : 'Unmute tab', onclick: () => cmd('mute', { id: t.id }) }, t.sound === 'on' ? '♪' : '♪̸'),
     h('button', { class: 'shut', 'aria-label': 'Close tab', onclick: () => cmd('close', { id: t.id }) }, '×'));
   if (t.color) el.style.setProperty('--tint', t.color);
+  el.classList.toggle('mixed', !!t.color && new Set(state.tabs.filter((x) => !x.agent).map((x) => x.label)).size > 1);
   return el;
 }
 
 function drawTabs() {
   if (dragging) return;
-  render($('tabs'), [state.active, state.grid, [...folded], state.tabs.map((t) => [t.id, t.title, t.url, t.agent, t.loading, t.label, t.asleep, t.icon, t.sound, t.color, t.pinned, t.errors > 0])], () => {
+  render($('tabs'), [state.active, state.grid, [...folded], new Set(state.tabs.filter((t) => !t.agent).map((t) => t.label)).size > 1, state.tabs.map((t) => [t.id, t.title, t.url, t.agent, t.loading, t.label, t.asleep, t.icon, t.sound, t.color, t.pinned, t.errors > 0])], () => {
     const groups = Map.groupBy(state.tabs.filter((t) => t.agent), (t) => t.group);
     return [
       ...state.tabs.filter((t) => !t.agent).map(drawTab),

@@ -150,9 +150,10 @@ details summary span:first-child { flex: 1; min-width: 0; overflow: hidden; text
 #profile:hover { border-color: var(--agent); }
 #profile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #profile i, .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--soft); flex: none; }
-.who:not(.agent) { background: var(--tint, var(--soft)); }
+.mixed .who:not(.agent) { background: var(--tint, var(--soft)); }
 .tab.shown { outline: 1.5px solid var(--agent); outline-offset: -1.5px; }
-.tab .fav { box-shadow: 0 0 0 2px var(--tint, transparent); }
+.tab .fav { position: relative; }
+.tab.mixed::before { content: ''; position: absolute; z-index: 1; left: 21px; top: 21px; width: 9px; height: 9px; border-radius: 50%; background: var(--tint); border: 1.5px solid var(--panel); pointer-events: none; }
 .team { display: flex; gap: 4px; align-items: center; flex: none; padding: 0 4px; border-radius: 11px; background: color-mix(in srgb, var(--agent) 14%, transparent); -webkit-app-region: no-drag; }
 .team .tab { flex: 0 0 150px; }
 .chip { height: 32px; padding: 0 8px; color: var(--agent); font-weight: 600; white-space: nowrap; }
@@ -202,7 +203,8 @@ body.grid main { grid-template-columns: minmax(0, 1fr); }
 #ads[aria-checked=true] i { background: light-dark(#0f7a4b, #2f9c69); }
 #ads[aria-checked=true] i::after { transform: translateX(12px); }
 .sorting .tab { transition: transform .16s; }
-.tab { touch-action: none; }
+.tab { touch-action: none; position: relative; }
+.tab.mixed:has(.who)::before { display: none; }
 .tab.held { transition: none; z-index: 2; background: light-dark(#fff, #4a4268); box-shadow: 0 5px 16px #0004; cursor: grabbing; }
 @media (max-width: 1100px) { #ads span { display: none; } }
 #pip[aria-pressed=true] { background: var(--agent); color: var(--on); }

@@ -577,6 +577,13 @@ test('no label is cut off or spills out of its button', async () => {
   assert.deepEqual([...new Set(found)], []);
 });
 
+test('tabs show a profile colour only when several profiles are open', async () => {
+  const marks = () => ui(`({ tabs: new Set(state.tabs.filter((t) => !t.agent).map((t) => t.label)).size, marked: document.querySelectorAll('.tab.mixed').length })`);
+  const seen = await marks();
+  assert.equal(seen.marked > 0, seen.tabs > 1, JSON.stringify(seen));
+  assert.equal(await ui(`(() => { const keep = state; state = { ...state, tabs: state.tabs.filter((t) => !t.agent).map((t) => ({ ...t, label: 'One', color: 'red' })) }; drawTabs(); const n = document.querySelectorAll('.tab.mixed').length; state = keep; drawTabs(); return n; })()`), 0);
+});
+
 test('open tabs come back after a restart, only the active one is loaded', async () => {
   await sleep(1000);
   const before = (await state()).tabs.filter((t) => t.url).map((t) => t.url);

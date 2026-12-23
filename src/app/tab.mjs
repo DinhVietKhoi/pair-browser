@@ -41,9 +41,9 @@ function emptied(value, key = '') {
 }
 
 export class Tab extends EventEmitter {
-  constructor({ id, partition, label, owner = null, early = null, restore = null }) {
+  constructor({ id, partition, label, owner = null, restore = null }) {
     super();
-    Object.assign(this, { id, partition, label, owner, early, restore, viewport: null, zoom: 1, area: null });
+    Object.assign(this, { id, partition, label, owner, restore, viewport: null, zoom: 1, area: null });
     this.requests = [];
     this.errors = [];
     this.inflight = new Set();
@@ -53,7 +53,7 @@ export class Tab extends EventEmitter {
     this.mocks = [];
     this.byId = new Map();
     this.sessions = new Map();
-    this.view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: !owner } });
+    this.view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, backgroundThrottling: !owner } });
     this.wc = this.view.webContents;
     this.ready = this.attach();
     for (const e of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) this.wc.on(e, () => this.emit('change'));
@@ -79,7 +79,6 @@ export class Tab extends EventEmitter {
       this.cdp('Network.enable', { maxPostDataSize: 1_000_000 }),
       this.addBindings(),
       this.cdp('Page.addScriptToEvaluateOnNewDocument', { source: LIB }),
-      this.useEarly(),
       this.owner && this.cdp('Emulation.setFocusEmulationEnabled', { enabled: true })
     ];
     if (this.restore) this.restore(this.wc).catch((e) => this.addError('app', e.message));
@@ -97,8 +96,6 @@ export class Tab extends EventEmitter {
         if (this.owner) await this.wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
         if (this.mocks.length) await this.enableMocks();
         await this.wc.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: LIB });
-        this.earlyId = null;
-        await this.useEarly();
       }
     }
     return this.wc.debugger.sendCommand(method, params);
@@ -121,12 +118,6 @@ export class Tab extends EventEmitter {
     this.byId.clear();
     this.inflight.clear();
     this.emit('change');
-  }
-
-  async useEarly(source = this.early) {
-    this.early = source;
-    if (this.earlyId) await this.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier: this.earlyId });
-    this.earlyId = source ? (await this.cdp('Page.addScriptToEvaluateOnNewDocument', { source })).identifier : null;
   }
 
   addError(kind, text, extra) {

@@ -1,7 +1,10 @@
 const { ipcRenderer, webFrame } = require('electron');
+if (/(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname)) {
+  const early = ipcRenderer.sendSync('ads:early');
+  if (early) webFrame.executeJavaScript(early).catch(() => {});
+}
 if (process.isMainFrame && /^https?:$/.test(location.protocol)) {
   const waking = ipcRenderer.sendSync('tab:waking');
-  if (waking?.early) webFrame.executeJavaScript(waking.early).catch(() => {});
   if (waking?.kept?.origin === location.origin && !sessionStorage.length) for (const [k, v] of waking.kept.items) sessionStorage.setItem(k, v);
   let filled = false;
   let typed = false;
