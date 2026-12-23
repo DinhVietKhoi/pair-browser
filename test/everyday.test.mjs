@@ -426,14 +426,19 @@ test('what the user does is recorded as steps that can run again', async () => {
   await click('#name');
   for (const text of ['A', 'n', 'n']) await send('Input.insertText', { text });
   await click('[type=checkbox]');
+  await page(`history.pushState(0, '', '/form'); 0`);
   await click('button');
-  await until('three steps', async () => (await state()).recording === 3);
+  await page(`{ const el = Object.assign(document.createElement('input'), { id: 'pw', type: 'password' }); el.setAttribute('aria-label', 'Pin'); document.body.append(el); el.focus(); el.type = 'text'; } 0`);
+  await click('#pw');
+  await send('Input.insertText', { text: 'hunter2' });
+  await until('four steps', async () => (await state()).recording === 4);
   await cmd('record');
   const pick = await until('steps', async () => (await state()).picks.find((p) => p.kind === 'steps'));
   assert.deepEqual(pick.steps, [
     { do: 'fill', target: { role: 'textbox', name: 'Name' }, value: 'Ann' },
     { do: 'click', target: { role: 'checkbox', name: 'Agree' } },
-    { do: 'click', target: { role: 'button', name: 'Save' } }
+    { do: 'click', target: { role: 'button', name: 'Save' } },
+    { do: 'fill', target: { role: 'textbox', name: 'Pin' }, value: '[hidden]' }
   ]);
   await cmd('reload');
   await until('reloaded', () => page(`document.getElementById('out')?.textContent === ''`).catch(() => false));
@@ -441,15 +446,19 @@ test('what the user does is recorded as steps that can run again', async () => {
   assert.equal(again.done, 3, JSON.stringify(again));
   assert.equal(await page(`document.getElementById('out').textContent`), 'Hi Ann true');
   await cmd('sendPick', { id: pick.id, note: 'repeat this' });
-  assert.match(await agent('get_selection', {}), /"do":"fill"/);
+  const got = await agent('get_selection', {});
+  assert.match(got, /"do":"fill"/);
+  assert.match(got, /left_out/);
+  assert.doesNotMatch(got, /"value":"\[hidden\]"/);
 });
 
 test('a screenshot can be drawn on and sent to the agent', async () => {
   await ui('showSketch()');
   await until('canvas', () => ui(`document.querySelector('.sketch canvas')?.width > 100`));
+  assert.ok(await ui(`document.querySelector('.sketch [name=note]').getBoundingClientRect().bottom <= 86 + shifted`));
   await ui(`{ const c = document.querySelector('.sketch canvas'); const b = c.getBoundingClientRect(); c.setPointerCapture = () => {}; const at = (type, x, y) => c.dispatchEvent(new PointerEvent(type, { clientX: b.x + x, clientY: b.y + y, pointerId: 1 })); at('pointerdown', 20, 20); at('pointermove', 120, 90); at('pointerup', 120, 90); }`);
   assert.ok(await ui(`(() => { const c = document.querySelector('.sketch canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] === 229 && d[i + 1] === 53) n++; return n > 200; })()`));
-  await ui(`document.querySelector('.sketch [name=note]').value = 'move this'; [...document.querySelectorAll('.sketch button')].find((b) => b.textContent === 'Send to agent').click()`);
+  await ui(`document.querySelector('.sketch [name=note]').value = 'move this'; document.querySelector('.sketch button.primary').click()`);
   const pick = await until('sent', async () => (await state()).picks.find((p) => p.kind === 'sketch'));
   assert.ok(existsSync(pick.shot));
   assert.match(await agent('get_selection', {}), /move this/);

@@ -213,7 +213,7 @@ const actions = () => {
       ['Profiles', () => showProfiles()],
       ['Environments', () => showPlaces()],
       ['Saved passwords', () => showLogins()],
-      ['History', () => showHistory(), null, key('⌘Y', 'Ctrl+Y')],
+      ['History', () => showHistory(), null, key('⌘Y', 'Ctrl+H')],
       ['Downloads', () => showDownloads(), null, key('⌘J', 'Ctrl+J')],
       state.canSignIn && ['Sign in as a test account', () => showSignIn()],
       ['Connect Claude Code', () => $('connect').click()]
@@ -390,7 +390,7 @@ async function showSketch() {
       ...choice(['#e5352b', '#5b3df5', '#0f8a55'], () => color, (v) => (color = v), (v) => { const b = h('button', { class: 'ink', 'aria-label': { '#e5352b': 'Red', '#5b3df5': 'Violet', '#0f8a55': 'Green' }[v] }); b.style.background = v; return b; }),
       h('button', { class: 'quiet', onclick: () => { marks.pop(); redraw(); } }, 'Undo')),
     canvas,
-    h('div', { class: 'row' }, note, h('button', { class: 'primary', onclick: finish('send', sentText()) }, state.connected ? 'Send to agent' : 'Copy for agent'), h('button', { class: 'quiet', onclick: finish('copy', 'Picture copied') }, 'Copy'), h('button', { class: 'quiet', onclick: finish('save') }, 'Save'))));
+    h('div', { class: 'row' }, note, h('button', { class: 'primary', onclick: finish('send', sentText()) }, state.agents.length ? 'Send to agent' : 'Copy for agent'), h('button', { class: 'quiet', onclick: finish('copy', 'Picture copied') }, 'Copy'), h('button', { class: 'quiet', onclick: finish('save') }, 'Save'))));
 }
 async function showSets() {
   const list = await cmd('sets');
@@ -564,7 +564,7 @@ async function loadStored(again = false) {
 const agentLine = () =>
   h('div', { class: 'agentline' }, h('i', { class: state.agents.length ? 'live' : '' }), h('span', {}, state.agents.length ? `${state.agents.join(', ')} connected` : 'No agent connected'),
     !state.agents.length && !state.connected && h('button', { class: 'quiet push', onclick: () => $('connect').click() }, 'Connect Claude Code'));
-const sentText = () => (state.connected ? 'Message copied. Paste it to your agent and it reads this.' : 'Everything is copied. Paste it into any agent.');
+const sentText = () => (state.agents.length ? 'Message copied. Paste it to your agent and it reads this.' : 'Everything is copied. Paste it into any agent.');
 
 const panes = {
   picks: {
@@ -585,7 +585,7 @@ const panes = {
               p.text && h('div', { class: 'dim' }, `“${p.text.slice(0, 90)}”`),
               sent ? h('p', {}, p.note) : note,
               h('div', { class: 'row' },
-                !sent && h('button', { class: 'primary', onclick: () => cmd('sendPick', { id: p.id, note: note.value }).then(() => toast(sentText())) }, state.connected ? 'Send' : 'Copy for agent'),
+                !sent && h('button', { class: 'primary', onclick: () => cmd('sendPick', { id: p.id, note: note.value }).then(() => toast(sentText())) }, state.agents.length ? 'Send' : 'Copy for agent'),
                 h('button', { class: 'quiet', onclick: () => cmd('copyPick', { id: p.id, note: sent ? p.note : note.value }).then(() => toast('Copied')) }, 'Copy'),
                 p.steps && h('button', { class: 'quiet', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = 'Running…'; const r = await cmd('replay', { id: p.id }); b.disabled = false; b.textContent = 'Run again'; toast(r?.error ?? `${r.done} steps done`); } }, 'Run again'),
                 p.shot && h('button', { class: 'quiet', onclick: () => cmd('showShot', { id: p.id }) }, 'Screenshot'),

@@ -33,9 +33,15 @@ const keptPicks = store('picks', []);
 const picks = keptPicks.get().map((p) => ({ ...p, tab: null }));
 const live = new Map();
 function keepPicks() {
-  const next = picks.filter((p) => p.state !== 'received').slice(-50);
-  if (JSON.stringify(next) !== JSON.stringify(keptPicks.get())) keptPicks.set(next.map((p) => ({ ...p })));
+  const next = redact(picks.filter((p) => p.state !== 'received' && !p.unsaved).slice(-50));
+  if (JSON.stringify(next) !== JSON.stringify(keptPicks.get())) keptPicks.set(next);
 }
+function addPick(tab, data) {
+  const p = { id: ++pickSeq, tab: tab?.id, note: '', state: 'draft', at: Date.now(), ...(tab?.private && { unsaved: true }), ...data };
+  picks.push(p);
+  return p;
+}
+const forAgent = (p) => clipboard.writeText(live.size ? ASK : redact(pickText(p)));
 const prepared = new Set();
 const servers = new Map();
 let win;
@@ -134,7 +140,7 @@ const UNSAVED = `(() => {
   try { kept = { origin: location.origin, items: Object.entries(sessionStorage) }; } catch {}
   return { keep: changed || leave.defaultPrevented || leave.returnValue !== '', kept };
 })()`;
-const isDev = (tab) => !!tab.owner || hasReact(tab) || !!servers.get(tab.id) || agentMayOpen(tab.wc.getURL());
+const isDev = (tab) => !!tab.owner || !!tab.steps || !!tab.picking || hasReact(tab) || !!servers.get(tab.id) || agentMayOpen(tab.wc.getURL());
 
 async function sleepIdle(limit = SLEEP_AFTER) {
   const mustStay = (t) => t.closed || !tabs.has(t.id) || t.inflight.size || t.owner || t.floating || t.id === active || grid?.includes(t.id) || t.speed || t.steps || hasReact(t) || t.busy || t.picking || blank(t) || t.wc.isLoading() || t.wc.isCurrentlyAudible() || t.wc.isDevToolsOpened() || t.mocks.length || t.viewport || Date.now() - t.seen < limit;
@@ -242,7 +248,7 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
   });
   tab.on('picked', (info) => {
     tab.picking = false;
-    if (info) picks.push({ ...info, id: ++pickSeq, tab: tab.id, note: '', state: 'draft', at: Date.now() });
+    if (info) addPick(tab, info);
     push();
   });
   if (!owner) everyday(tab, isPrivate || temporary);
@@ -304,6 +310,7 @@ function everyday(tab, isPrivate) {
   wc.on('dom-ready', () => {
     wc.executeJavaScript(JSON_VIEW).catch(() => {});
     if (tab.steps) tab.call('record', true).catch(() => {});
+    if (tab.picking) tab.call('pick', true).catch(() => {});
   });
   wc.on('did-navigate', (_e, url) => {
     vault.settle(wc.id);
@@ -469,7 +476,7 @@ function shortcut(input) {
   else if (key === 'd') commands.bookmark();
   else if (key === 'g' && input.shift) commands.grid();
   else if (key === 'p' && input.shift) focusAddress('>');
-  else if (key === 'y' || (key === 'h' && input.shift)) openPanel('history');
+  else if (key === (MAC ? 'y' : 'h') || (key === 'h' && input.shift)) openPanel('history');
   else if (key === 'j') openPanel('downloads');
   else if (key === 's' && input.shift) openPanel('sketch');
   else if (key === 'n' && input.shift) commands.privateTab();
@@ -487,7 +494,7 @@ function shortcut(input) {
   return true;
 }
 
-const isShortcut = (input) => input.type === 'keyDown' && (MAC ? input.meta : input.control && !input.meta) && shortcut(input);
+const isShortcut = (input) => input.type === 'keyDown' && (MAC ? input.meta : input.control && !input.meta && !input.alt) && shortcut(input);
 
 function pick() {
   const tab = tabs.get(active);
@@ -514,7 +521,7 @@ async function refreshServers() {
     const info = t.wc.isDestroyed() ? null : await devServer(t.wc.getURL());
     if (!tabs.has(t.id)) continue;
     servers.set(t.id, info);
-    if (!t.owner && !t.picking) t.watch(isDev(t)).catch(() => {});
+    if (!t.owner) t.watch(isDev(t)).catch(() => {});
   }
   local = await localServers();
   push();
@@ -533,7 +540,7 @@ function push() {
       'state',
       redact({
         active,
-        dev: !!tab && !blank(tab) && (isDev(tab) || !!tab.steps || picks.some((p) => p.tab === tab.id && p.state !== 'received')),
+        dev: !!tab && !blank(tab) && (isDev(tab) || picks.some((p) => p.tab === tab.id && p.state !== 'received')),
         canBack: !!tab && tab.wc.navigationHistory.canGoBack(),
         canForward: !!tab && tab.wc.navigationHistory.canGoForward(),
         failed: tab?.failed ?? null,
@@ -732,7 +739,7 @@ const commands = {
     const live = ordered().filter((t) => !asleep.has(t.id) && !blank(t));
     setGrid(live.sort((x, y) => (y.id === active) - (x.id === active) || !!y.owner - !!x.owner || (y.seen ?? 0) - (x.seen ?? 0)).slice(0, 6).map((t) => t.id));
   },
-  gridToggle: ({ id }) => setGrid(grid ? (grid.includes(id) ? grid.filter((x) => x !== id) : [...grid, id]) : [active, id]),
+  gridToggle: ({ id }) => setGrid(grid ? (grid.includes(id) ? grid.filter((x) => x !== id) : [...grid, id]) : [...new Set([active, id])]),
   sizes: () => {
     const tab = tabs.get(active);
     if (!tab || blank(tab) || tab.owner) return;
@@ -783,7 +790,7 @@ const commands = {
     tab.open(tab.failed.url).catch(() => {});
   },
   drop: ({ height }) => {
-    const next = Math.max(0, Math.min(600, Math.round(height)));
+    const next = Math.max(0, Math.min(2000, Math.round(height)));
     if (next === shift) return;
     shift = next;
     arrange();
@@ -865,7 +872,7 @@ const commands = {
     const p = picks.find((x) => x.id === id);
     if (!p) return;
     Object.assign(p, { note, state: 'sent' });
-    clipboard.writeText(settings.get().connected ? ASK : redact(pickText(p)));
+    forAgent(p);
     push();
   },
   copyPick: ({ id, note }) => {
@@ -874,7 +881,9 @@ const commands = {
   },
   dropPick: ({ id }) => {
     const i = picks.findIndex((x) => x.id === id);
-    if (i >= 0) picks.splice(i, 1);
+    if (i < 0) return;
+    const [{ shot }] = picks.splice(i, 1);
+    if (shot) rmSync(shot, { force: true });
     push();
   },
   react: async () => {
@@ -892,7 +901,7 @@ const commands = {
     }
     const { steps, from } = await tab.record(false);
     if (!steps.length) return { error: 'Nothing was recorded.' };
-    picks.push({ id: ++pickSeq, tab: tab.id, kind: 'steps', url: from, steps, note: '', state: 'draft', at: Date.now() });
+    addPick(tab, { kind: 'steps', url: from, steps });
     push();
     return {};
   },
@@ -920,15 +929,13 @@ const commands = {
     writeFileSync(path, image);
     if (action !== 'send') return notify('Picture saved', path);
     const tab = tabs.get(active);
-    const p = { id: ++pickSeq, tab: tab?.id, kind: 'sketch', url: tab?.wc.getURL() ?? '', shot: path, note, state: 'sent', at: Date.now() };
-    picks.push(p);
-    clipboard.writeText(settings.get().connected ? ASK : redact(pickText(p)));
+    forAgent(addPick(tab, { kind: 'sketch', url: tab?.wc.getURL() ?? '', shot: path, note, state: 'sent' }));
     push();
   },
   sendErrors: () => {
     const tab = tabs.get(active);
     if (!tab?.errors.length) return;
-    picks.push({ id: ++pickSeq, tab: tab.id, kind: 'errors', url: tab.wc.getURL(), note: 'Look into these errors', state: 'sent', at: Date.now(), errors: tab.errors.slice(-20).map((e) => `${e.kind}: ${e.text}`) });
+    addPick(tab, { kind: 'errors', url: tab.wc.getURL(), note: 'Look into these errors', state: 'sent', errors: tab.errors.slice(-20).map((e) => `${e.kind}: ${e.text}`) });
     push();
   },
   clearErrors: () => {
@@ -1122,8 +1129,8 @@ const tools = {
     const list = picks.filter((p) => p.state === 'sent' || (again && p.state === 'received'));
     for (const p of list) p.state = 'received';
     push();
-    if (!list.length) return { selections: [], note: 'nothing sent yet: the user clicks Pick, chooses an element, writes a note and clicks Send' };
-    return { selections: list.map(({ state: _state, at: _at, chain, ...p }) => ({ ...p, ...(chain && { components: own(chain) }) })) };
+    if (!list.length) return { selections: [], note: 'nothing sent yet: the user clicks Show agent, chooses an element, writes a note and clicks Send' };
+    return { selections: list.map(({ state: _state, at: _at, unsaved: _unsaved, chain, steps, ...p }) => ({ ...p, ...(steps && { steps: steps.filter((s) => s.value !== '[hidden]'), ...(steps.some((s) => s.value === '[hidden]') && { left_out: steps.filter((s) => s.value === '[hidden]').map((s) => s.target) }) }), ...(chain && { components: own(chain) }) })) };
   },
   async mock_response(client, { tab, mocks }) {
     const t = writable(client, tab);

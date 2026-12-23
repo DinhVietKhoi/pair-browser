@@ -50,7 +50,7 @@ Ngoài ra còn giả response GraphQL (lỗi, rỗng, chậm) mà không sửa c
 - **Requests** liệt kê request GraphQL và REST kèm dữ liệu gửi đi, nhận về. Bấm một nút là giả được response lỗi, rỗng hoặc chậm, hoặc copy thành cURL.
 - **Storage** xem và sửa cookie, local storage, session storage. Agent không có tool cho phần này.
 - **React components**: React DevTools chính thức (component và profiler) của trang, mở ở cửa sổ riêng. Lúc mở, trang tải lại một lần.
-- **Record steps**: làm một lần, sau đó chạy lại hoặc đưa các bước cho agent. Mật khẩu không được ghi.
+- **Record steps**: làm một lần, sau đó chạy lại hoặc đưa các bước cho agent. Ô mật khẩu, thẻ, mã OTP và API key được bỏ qua khi trang có đánh dấu hoặc đặt tên rõ; nên xem lại các bước trước khi gửi.
 - **Vẽ lên ảnh chụp** (⌘⇧S): khung, mũi tên, số, che chỗ riêng tư, rồi gửi, copy hoặc lưu.
 - JSON hiện dạng cây.
 

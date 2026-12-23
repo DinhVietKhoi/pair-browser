@@ -93,7 +93,7 @@ export class Tab extends EventEmitter {
       this.detached = null;
       if (method !== 'Page.enable') {
         for (const m of ['Page.enable', 'Runtime.enable', 'Log.enable', 'Network.enable']) await this.wc.debugger.sendCommand(m);
-        for (const name of BINDINGS) await this.wc.debugger.sendCommand('Runtime.addBinding', { name });
+        for (const name of [...BINDINGS, ...(this.onReact ? ['__pairReact'] : [])]) await this.wc.debugger.sendCommand('Runtime.addBinding', { name });
         if (this.owner) await this.wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
         if (this.mocks.length) await this.enableMocks();
         await this.wc.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: LIB });
@@ -139,9 +139,9 @@ export class Tab extends EventEmitter {
   }
 
   async onEvent(method, p) {
-    if (method === 'Runtime.bindingCalled' && p.name === '__pairPicked') return this.picking && this.picked(JSON.parse(p.payload));
+    if (method === 'Runtime.bindingCalled' && p.name === '__pairPicked') return this.picking && p.payload.length < 200_000 && this.picked(JSON.parse(p.payload));
     if (method === 'Runtime.bindingCalled' && p.name === '__pairReact') return this.onReact?.(p.payload);
-    if (method === 'Runtime.bindingCalled' && p.name === '__pairStep') return this.steps && this.onStep(JSON.parse(p.payload));
+    if (method === 'Runtime.bindingCalled' && p.name === '__pairStep') return this.steps && p.payload.length < 20_000 && this.onStep(JSON.parse(p.payload));
     if (method === 'Runtime.exceptionThrown') {
       const e = p.exceptionDetails;
       return this.addError('exception', e.exception?.description ?? e.text);
@@ -359,6 +359,7 @@ export class Tab extends EventEmitter {
       if (!MODS[k]) throw new Error(`unknown modifier: ${k}`);
       return m | MODS[k];
     }, 0);
+    if (this.owner && modifiers & ~MODS.Shift && /^v$/i.test(key)) throw new Error('pasting is off: agents cannot read the clipboard. Use fill.');
     const special = KEYS[key];
     if (!special && key.length !== 1) throw new Error(`unknown key ${key}`);
     const [code, name, text] = special ?? [key.toUpperCase().charCodeAt(0), /[a-z]/i.test(key) ? `Key${key.toUpperCase()}` : /\d/.test(key) ? `Digit${key}` : '', key];
@@ -555,8 +556,11 @@ export class Tab extends EventEmitter {
     return withSource(await this.call('inspect', target));
   }
 
-  onStep({ do: action, target, value }) {
+  onStep({ do: action, target: raw, value }) {
     if (!['click', 'fill', 'select', 'press'].includes(action) || this.steps.length >= 200) return;
+    if (action === 'press' && !['Enter', 'Escape'].includes(value)) return;
+    const target = raw && Object.fromEntries(Object.entries(raw).filter(([k, v]) => (['role', 'name', 'label', 'css'].includes(k) && typeof v === 'string' && v.length < 300) || (k === 'nth' && Number.isInteger(v))));
+    if (action !== 'press' && !Object.keys(target ?? {}).length) return;
     const step = { do: action, ...(target && { target }), ...(value !== undefined && { value: String(value).slice(0, 2000) }) };
     const last = this.steps.at(-1);
     if (action === 'fill' && last?.do === 'fill' && JSON.stringify(last.target) === JSON.stringify(target)) this.steps.pop();

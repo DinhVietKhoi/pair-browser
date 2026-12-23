@@ -339,9 +339,15 @@
       stopPick = null;
     };
   };
+  const CLICKABLE = ['button', 'a[href]', 'input', 'textarea', 'select', 'summary', ...[...INTERACTIVE].map((r) => `[role=${r}]`)].join();
+  const wasSecret = new WeakSet();
+  const isSecret = (el) => {
+    if (el.type === 'password') wasSecret.add(el);
+    return wasSecret.has(el) || /password|one-time-code|^cc-/.test(el.autocomplete ?? '') || /passw|passcode|otp|cvv|cvc|card.?num|api.?key|secret|token/i.test(`${el.name} ${el.id} ${el.placeholder} ${el.getAttribute('aria-label')}`);
+  };
   const targetOf = (el) => {
     const role = roleOf(el);
-    const name = nameOf(el);
+    const name = el.isContentEditable ? clean(el.getAttribute('aria-label')) : nameOf(el);
     const css = el.id && !/\d{3,}|:|^rc_/.test(el.id) ? `#${CSS.escape(el.id)}` : null;
     const tries = [role && name && name.length < 80 && { role, name }, name && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && { label: name }, css && { css }];
     for (const t of tries.filter(Boolean)) if (only(t, el)) return t;
@@ -358,6 +364,8 @@
     stopRecord?.();
     if (!on) return;
     let box = null;
+    document.querySelectorAll('input[type=password]').forEach((el) => wasSecret.add(el));
+    const seen = (e) => e.target.type === 'password' && wasSecret.add(e.target);
     const send = (step) => window.__pairStep(JSON.stringify(step));
     const click = (e) => {
       if (!e.isTrusted) return;
@@ -368,7 +376,7 @@
       if (select) return (box = targetOf(select.querySelector('input') ?? select));
       const label = hit.closest?.('label');
       if (label?.control && !label.control.contains(hit) && !hit.closest('button, a[href]')) return;
-      const el = hit.closest?.('button, a[href], input, textarea, select, summary, [role]') ?? hit;
+      const el = hit.closest?.(CLICKABLE) ?? hit;
       if (el.matches('textarea, select, [contenteditable=true]') || (el.matches('input') && TEXT_INPUT.has(el.type))) return;
       send({ do: 'click', target: targetOf(el) });
     };
@@ -377,15 +385,17 @@
       if (!e.isTrusted || el.closest?.('.ant-select') || /^(checkbox|radio|file)$/.test(el.type)) return;
       if (el.tagName === 'SELECT') return send({ do: 'select', target: targetOf(el), value: clean(el.selectedOptions[0]?.text) });
       const value = el.isContentEditable ? el.innerText : el.value;
-      send({ do: 'fill', target: targetOf(el), value: el.type === 'password' ? '[hidden]' : value });
+      send({ do: 'fill', target: targetOf(el), value: !el.isContentEditable && isSecret(el) ? '[hidden]' : value });
     };
     const key = (e) => {
       if (e.isTrusted && !e.isComposing && ['Enter', 'Escape'].includes(e.key) && !(e.key === 'Enter' && e.target.matches?.('textarea, button, a[href]')) && !e.target.closest?.('.ant-select')) send({ do: 'press', value: e.key });
     };
+    addEventListener('focusin', seen, true);
     addEventListener('click', click, true);
     addEventListener('input', input, true);
     addEventListener('keydown', key, true);
     stopRecord = () => {
+      removeEventListener('focusin', seen, true);
       removeEventListener('click', click, true);
       removeEventListener('input', input, true);
       removeEventListener('keydown', key, true);

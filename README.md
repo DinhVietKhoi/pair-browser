@@ -50,7 +50,7 @@ It also fakes GraphQL responses (error, empty, slow) without code changes, shows
 - **Requests** lists GraphQL and REST calls with what was sent and returned. Fake an error, an empty or a slow response with one click, or copy the call as cURL.
 - **Storage** shows cookies, local and session storage, and lets you change them. Agents have no tool for it.
 - **React components**: the official React DevTools (components and profiler) for the page, in its own window. The page reloads once when you open it.
-- **Record steps**: do something once, then run it again or hand the steps to your agent. Passwords are left out.
+- **Record steps**: do something once, then run it again or hand the steps to your agent. Password, card, one-time-code and API-key fields are left out when the page marks or names them as such; look through the steps before you send them.
 - **Draw on a screenshot** (⌘⇧S): boxes, arrows, numbers and cover-ups, then send, copy or save.
 - JSON opens as a tree.
 
@@ -115,11 +115,11 @@ npm start
 
 1. Start your dev server and choose it on the start page.
 2. Press **⌘⇧E**, click an element, write what should change, press **Send**.
-3. Paste into your agent. Send has copied a short message that makes it read your note.
+3. Paste into your agent. If your agent is connected, Send copies a short message that makes it read your note. Otherwise it copies the whole note.
 
 | Shortcut | |
 |---|---|
-| ⌘⇧E | Pick an element |
+| ⌘⇧E | Show the agent an element |
 | ⌘L | Address bar |
 | ⌘⇧P | Commands |
 | ⌘⇧G | Tabs side by side |
@@ -134,7 +134,7 @@ npm start
 | ⌘R | Reload |
 | ⌘⌥I | DevTools |
 
-On Windows and Linux use Ctrl. DevTools is Ctrl+Shift+I.
+On Windows and Linux use Ctrl; history is Ctrl+H. DevTools is Ctrl+Shift+I.
 
 ## Tools for the agent
 

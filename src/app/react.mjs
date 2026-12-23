@@ -28,9 +28,7 @@ export async function openReact(tab, { show = true } = {}) {
   win.on('page-title-updated', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
-  await tab.watch(true);
-  await tab.cdp('Runtime.addBinding', { name: '__pairReact' });
-  const { identifier } = await tab.cdp('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(BACKEND, 'utf8') });
+  let identifier = null;
   tab.onReact = (text) => !win.isDestroyed() && win.webContents.send('react:in', text);
   const again = () => !win.isDestroyed() && win.webContents.reload();
   const gone = () => !win.isDestroyed() && win.close();
@@ -41,9 +39,17 @@ export async function openReact(tab, { show = true } = {}) {
     if (tab.wc.isDestroyed()) return;
     tab.wc.off('dom-ready', again);
     tab.wc.off('destroyed', gone);
-    tab.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => {});
+    if (identifier) tab.cdp('Page.removeScriptToEvaluateOnNewDocument', { identifier }).catch(() => {});
   });
-  await win.loadFile(at('../react/index.html'));
+  try {
+    await tab.watch(true);
+    await tab.cdp('Runtime.addBinding', { name: '__pairReact' });
+    ({ identifier } = await tab.cdp('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(BACKEND, 'utf8') }));
+    await win.loadFile(at('../react/index.html'));
+  } catch (e) {
+    gone();
+    throw e;
+  }
   tab.wc.on('dom-ready', again);
   tab.wc.reload();
 }
