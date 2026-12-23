@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { app, BaseWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, session, shell } from 'electron';
 import { appendFileSync, copyFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -58,6 +59,8 @@ const asleep = new Map();
 const closed = [];
 const SLEEP_AFTER = ISOLATED ? Infinity : (config.sleepAfterMinutes ?? 10) * 60_000;
 const testTabs = new Map();
+const testPopups = new Map();
+const testGrants = new Map();
 const settings = store('settings', {});
 const engine = () => (Object.hasOwn(ENGINES, settings.get().engine ?? '') ? settings.get().engine : 'google');
 const sync = createSync({ onChange: () => push() });
@@ -115,9 +118,11 @@ function prepare(partition, own) {
     vault.watch(s);
   }
   handleDownloads(s, own, notify);
-  s.setPermissionCheckHandler((_wc, permission, origin) => (own ? alreadyMayUse(origin, permission) : ['clipboard-sanitized-write', 'fullscreen'].includes(permission)));
+  const granted = (permission) => ['clipboard-sanitized-write', 'fullscreen'].includes(permission) || !!testGrants.get(partition)?.has(permission);
+  const test = partition.startsWith('test-');
+  s.setPermissionCheckHandler((_wc, permission, origin) => (own && !test ? alreadyMayUse(origin, permission) : granted(permission)));
   s.setPermissionRequestHandler((wc, permission, done, details) => {
-    if (!own) return done(['clipboard-sanitized-write', 'fullscreen'].includes(permission));
+    if (!own || test) return done(granted(permission));
     mayUse(win, wc?.getURL() ?? '', permission, details).then((ok) => {
       const tab = [...tabs.values()].find((t) => t.wc === wc);
       if (ok && permission === 'media' && tab) tab.busy = true;
@@ -222,6 +227,21 @@ function restoreSession() {
   else newTab();
 }
 
+const TEST_PERMISSIONS = { 'clipboard-write': 'clipboard-sanitized-write', camera: 'media', microphone: 'media' };
+
+async function openTestTab(partition, token) {
+  const tab = newTab({ partition, label: 'Test' });
+  testTabs.set(token, tab.id);
+  await tab.ready;
+  await tab.wc.loadURL(`about:blank#${token}`);
+}
+
+function openTestPopup(from, url) {
+  const token = `popup:${from.partition.slice('test-'.length)}:${randomUUID()}`;
+  testPopups.set(token, { url, opener: [...testTabs].find(([, id]) => id === from.id)?.[0] });
+  return openTestTab(from.partition, token);
+}
+
 function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner = null, isPrivate = false, temporary = false, background = false, restore = null } = {}) {
   prepare(partition, !owner);
   const tab = new Tab({ id, partition, label, owner, restore });
@@ -272,6 +292,10 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
     });
   });
   tab.wc.setWindowOpenHandler(({ url, disposition }) => {
+    if (partition.startsWith('test-')) {
+      if (/^https?:/.test(url)) openTestPopup(tab, url).catch((e) => tab.addError('app', e.message));
+      return { action: 'deny' };
+    }
     if (Date.now() - (tab.gesture ?? 0) > 5000) {
       if (!owner) notify(`Blocked a pop-up from ${hostOf(tab.wc.getURL())}`);
       return { action: 'deny' };
@@ -613,7 +637,7 @@ function pickText(p) {
   return [
     p.note,
     `Page: ${p.url}`,
-    p.source && `Code: ${p.root}/${p.source} (branch ${p.branch})`,
+    p.source && `Code: ${p.root}/${p.source}${p.branch ? ` (branch ${p.branch})` : ''}`,
     components && `Component: ${components}`,
     p.element && `Element: ${p.element}`,
     p.text && `Text: ${p.text}`,
@@ -898,12 +922,17 @@ const commands = {
     tab.floating = now === 'on';
     push();
   },
-  testTab: async ({ partition, token }) => {
-    if (!ISOLATED) return;
-    const tab = newTab({ partition: `test-${partition}`, label: 'Test' });
-    testTabs.set(token, tab.id);
-    await tab.ready;
-    await tab.wc.loadURL(`about:blank#${token}`);
+  testTab: ({ partition, token }) => (ISOLATED ? openTestTab(`test-${partition}`, token) : null),
+  testGo: ({ token }) => {
+    const popup = testPopups.get(token);
+    const tab = tabs.get(testTabs.get(token));
+    testPopups.delete(token);
+    if (!popup || !tab) return null;
+    tab.wc.loadURL(popup.url).catch(() => {});
+    return popup.opener ?? null;
+  },
+  testPermissions: ({ partition, list }) => {
+    if (ISOLATED) testGrants.set(`test-${partition}`, new Set(list.map((p) => TEST_PERMISSIONS[p] ?? p)));
   },
   closeTest: ({ token }) => {
     if (testTabs.has(token)) closeTab(testTabs.get(token), true);

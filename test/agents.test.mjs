@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createServer as createSecure } from 'node:https';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +20,8 @@ const before0 = instances();
 const mine = () => instances().filter((n) => !before0.includes(n));
 let web;
 let base;
+let tls;
+let secure;
 let a;
 let b;
 
@@ -44,6 +47,12 @@ before(async () => {
   });
   await new Promise((r) => web.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${web.address().port}`;
+  try {
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-keyout', join(home, 'k.pem'), '-out', join(home, 'c.pem')], { stdio: 'ignore' });
+    tls = createSecure({ key: readFileSync(join(home, 'k.pem')), cert: readFileSync(join(home, 'c.pem')) }, (_q, r) => r.end('secure'));
+    await new Promise((r) => tls.listen(0, '127.0.0.1', r));
+    secure = `https://127.0.0.1:${tls.address().port}/`;
+  } catch {}
   writeFileSync(join(home, 'launch.json'), JSON.stringify({ command: createRequire(import.meta.url)('electron'), args: [ROOT] }));
   writeFileSync(join(home, 'one.txt'), 'hello');
   mkdirSync(join(home, '.ssh'));
@@ -54,6 +63,7 @@ after(async () => {
   await a?.close();
   await b?.close();
   web?.close();
+  tls?.close();
   await until('private browsers to be deleted', () => !mine().length);
   rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 });
@@ -122,6 +132,53 @@ test('REST mocks, offline and measuring', async () => {
   assert.equal((await a.call('evaluate', { script: 'const n = await Promise.resolve(8); n' })).json().value, 8);
   const m = (await a.call('measure')).json();
   assert.ok(m.dom_nodes > 10 && m.js_heap_mb > 0 && m.first_paint_ms > 0, JSON.stringify(m));
+});
+
+test('Playwright scripts keep their time zone, permissions, popups and offline mode', async () => {
+  process.env.PAIR_HOME = home;
+  if (process.env.CI) process.env.PAIR_ARGS = '--no-sandbox';
+  const { launch } = await import('../src/playwright.mjs');
+  const browser = await launch(chromium);
+  try {
+    await assert.rejects(browser.newContext({ recordVideo: { dir: home } }), /recordVideo/);
+    const context = await browser.newContext({ timezoneId: 'America/Chicago', locale: 'vi-VN', deviceScaleFactor: 2, permissions: ['clipboard-read', 'clipboard-write'], ignoreHTTPSErrors: true, baseURL: base });
+    await context.addInitScript(() => (window.ready = 'yes'));
+    await context.addCookies([{ name: 'who', value: 'me', url: base }]);
+    const page = await context.newPage();
+    await page.goto('/');
+    assert.deepEqual(await page.evaluate(() => [Intl.DateTimeFormat().resolvedOptions().timeZone, devicePixelRatio, window.ready, (1.5).toLocaleString()]), ['America/Chicago', 2, 'yes', '1,5']);
+    assert.equal(await page.evaluate(() => navigator.permissions.query({ name: 'clipboard-read' }).then((p) => p.state)), 'granted');
+    assert.equal(page.context(), context);
+    assert.match(await (await page.request.get('/who')).text(), /who=me/);
+    await page.setContent('<a href="/who" target="_blank">more</a>');
+    const [fromContext, fromPage] = await Promise.all([context.waitForEvent('page'), page.waitForEvent('popup'), page.getByText('more').click()]);
+    assert.equal(fromContext, fromPage);
+    assert.equal(await fromContext.locator('#who').innerText(), 'who=me');
+    assert.equal(await fromContext.evaluate('window.ready'), 'yes');
+    assert.equal(context.pages().length, 2);
+    await fromContext.close();
+    await page.goto('/');
+    await context.setOffline(true);
+    await page.getByRole('button', { name: 'Load' }).click();
+    await page.getByText('no network').waitFor();
+    await context.setOffline(false);
+    await page.getByRole('button', { name: 'Load' }).click();
+    await page.getByText('200').waitFor();
+    if (secure) {
+      await page.goto(secure);
+      assert.equal(await page.locator('body').innerText(), 'secure');
+      const strict = await (await browser.newContext()).newPage();
+      await assert.rejects(strict.goto(secure), /CERT/);
+    }
+    const [chooser] = await Promise.all([page.goto(base).then(() => page.waitForEvent('filechooser')), page.waitForURL(base + '/').then(() => page.getByRole('button', { name: 'Attach' }).click())]);
+    await chooser.setFiles(join(home, 'one.txt'));
+    await page.getByText('chooser: one.txt 5').waitFor();
+    const lost = new Promise((r) => browser.on('disconnected', r));
+    await browser.close();
+    await lost;
+  } finally {
+    await browser.close();
+  }
 });
 
 test('Playwright scripts run in it with separate contexts', async () => {

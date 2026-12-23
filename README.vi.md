@@ -130,7 +130,7 @@ const browser = await launch(chromium); // thay cho chromium.launch()
 const context = await browser.newContext();
 ```
 
-Trang là trang Playwright bình thường. Context hỗ trợ pages, cookies, routes, init script, sự kiện, timeout, viewport, `storageState` dạng object và `baseURL`. Chưa có tracing, video và `waitForEvent` trên context.
+Trang là trang Playwright bình thường. Context hỗ trợ cookies, routes, init script, sự kiện và `waitForEvent`, popup, cấp quyền, ngắt mạng, `storageState`, `request`, múi giờ, ngôn ngữ, viewport, device scale, `ignoreHTTPSErrors` và `baseURL`. Option chưa hỗ trợ (ví dụ quay video) sẽ báo lỗi chứ không bị bỏ qua. Chưa có tracing.
 
 ## Cấu hình
 

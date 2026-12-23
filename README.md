@@ -171,7 +171,7 @@ const browser = await launch(chromium); // instead of chromium.launch()
 const context = await browser.newContext();
 ```
 
-Pages are ordinary Playwright pages. Contexts support pages, cookies, routes, init scripts, events, timeouts, viewport, `storageState` as an object and `baseURL`. There is no tracing, video or `waitForEvent` on the context.
+Pages are ordinary Playwright pages. Contexts support cookies, routes, init scripts, events and `waitForEvent`, popups, permissions, offline mode, `storageState`, `request`, time zone, locale, viewport, device scale, `ignoreHTTPSErrors` and `baseURL`. An option that is not supported, such as video, throws an error instead of being ignored. There is no tracing.
 
 ## Configure
 
