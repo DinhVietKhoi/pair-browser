@@ -249,3 +249,5 @@ body.grid main { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 1000px) { #pick span { display: none; } #pick { padding: 0 11px; } }
 .card > .row .quiet { padding-inline: 6px; } .card > .row .primary { padding-inline: 10px; }
 .agentline { flex-wrap: wrap; }
+@media (max-width: 1240px) { #sizes { display: none; } }
+@media (max-width: 1440px) { body:has(#rec:not([hidden]), #update:not([hidden])) #sizes { display: none; } }
