@@ -530,6 +530,7 @@ function drawBar(tab) {
   $('marks').hidden = !state.bookmarks.length;
   $('latest').hidden = !state.recent.length;
   $('servers').hidden = !state.local.length;
+  $('branches').hidden = !state.local.some((l) => l.locked);
   $('start').classList.toggle('used', state.bookmarks.length + state.recent.length > 0);
   $('connect').hidden = state.connected;
   $('failed').hidden = !state.failed || !!state.grid;
@@ -560,7 +561,7 @@ function drawBar(tab) {
   $('pick').setAttribute('aria-pressed', String(state.picking));
   $('pick').lastElementChild.textContent = state.picking ? 'Click an element' : 'Show agent';
   $('start').hidden = !!tab?.url || !!state.failed;
-  render($('local'), state.local, () => state.local.map((l) => h('button', { class: 'tile server', onclick: () => cmd('go', { url: `http://localhost:${l.port}` }) }, h('b', {}, `localhost:${l.port}`), h('span', { title: l.root }, l.root.split(/[\\/]/).slice(-2).join('/')), !l.root.replaceAll('\\', '/').endsWith(`/${l.branch}`) && h('span', {}, l.branch))));
+  render($('local'), state.local, () => state.local.map((l) => h('button', { class: 'tile server', onclick: () => cmd('go', { url: `http://localhost:${l.port}` }) }, h('b', {}, `localhost:${l.port}`), h('span', { title: l.root }, l.root.split(/[\\/]/).slice(-2).join('/')), l.branch && !l.root.replaceAll('\\', '/').endsWith(`/${l.branch}`) && h('span', {}, l.branch))));
 }
 
 const empty = (title, text) => [h('div', { class: 'empty' }, h('b', {}, title), text)];
@@ -693,9 +694,10 @@ const panes = {
   tests: {
     label: 'Tests',
     count: () => 0,
-    key: () => state.progress,
+    key: () => [state.progress, state.canLoadTests],
     draw: () => {
       const p = state.progress;
+      if (!p && state.canLoadTests) return [...empty('Test results are not loaded', 'Your config.mjs reads them from a folder. macOS may ask for permission once.'), h('button', { class: 'primary', onclick: () => cmd('allowFolders') }, 'Load results')];
       if (!p) return empty('No test run', 'Return your test progress from config.mjs to follow it here.');
       const n = (s) => p.rows.filter((r) => r.status === s).length;
       const ok = h('i');
@@ -792,6 +794,7 @@ window.pair.onFocusUrl((text) => {
   else $('url').select();
 });
 $('profile').addEventListener('click', () => (mode === 'panel' ? hide() : showProfiles()));
+$('branches').addEventListener('click', () => cmd('allowFolders'));
 $('anyway').addEventListener('click', () => cmd('openAnyway'));
 window.pair.on('panel', (name) => ({ sketch: showSketch, history: showHistory, downloads: showDownloads, sync: showSync })[name]?.());
 window.pair.on('thumb', ({ id, src }) => {

@@ -15,7 +15,7 @@ import { allProfiles, DEFAULT, dropEnvironment, dropProfile, environments, saveE
 import { createVault } from './vault.mjs';
 import { createPolicy, withoutSecrets } from './policy.mjs';
 import { toolsMenu } from './tools.mjs';
-import { devServer, localServers, stopWorker } from './source.mjs';
+import { allowFolders, devServer, localServers, readsFolders, stopWorker } from './source.mjs';
 import { hasReact, openReact } from './react.mjs';
 import { createUpdater } from './update.mjs';
 import { dropStorage, readStorage, writeStorage } from './storage.mjs';
@@ -595,6 +595,7 @@ function push() {
         mocks: tab?.mocks ?? [],
         picks: picks.slice().reverse(),
         progress,
+        canLoadTests: !!config.progress && !readsFolders(),
         local,
         profiles: allProfiles().map(({ id, label, color, isPrivate, fixed }) => ({ id, label, color, isPrivate, fixed })),
         profile: tab && !tab.owner ? (tab.temporary ? 'temporary' : (allProfiles().find((p) => p.partition === tab.partition)?.id ?? null)) : null
@@ -907,6 +908,11 @@ const commands = {
   closeTest: ({ token }) => {
     if (testTabs.has(token)) closeTab(testTabs.get(token), true);
     testTabs.delete(token);
+  },
+  allowFolders: () => {
+    allowFolders();
+    if (config.progress) readProgress();
+    return refreshServers();
   },
   sleepNow: () => sleepIdle(0),
   history: ({ text }) => listHistory(text),
@@ -1338,7 +1344,7 @@ app.whenReady().then(() => {
   }, redact);
   setInterval(refreshServers, 15_000);
   if (config.progress && !ISOLATED) {
-    setInterval(readProgress, 3000);
-    readProgress();
+    setInterval(() => readsFolders() && readProgress(), 3000);
+    if (readsFolders()) readProgress();
   }
 });

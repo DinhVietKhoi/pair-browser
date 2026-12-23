@@ -1,5 +1,7 @@
 import { execFile } from 'node:child_process';
 import { readFile, readlink } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join, sep } from 'node:path';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -48,6 +50,9 @@ const windows = {
 };
 
 const system = { darwin: mac, win32: windows }[process.platform] ?? linux;
+
+const GUARDED = ['Desktop', 'Documents', 'Downloads', join('Library', 'Mobile Documents'), join('Library', 'CloudStorage')];
+export const isGuarded = (path, home = homedir()) => path.startsWith(`/Volumes${sep}`) || GUARDED.some((d) => `${path}${sep}`.startsWith(join(home, d) + sep));
 
 export const findServer = async (port) => (await system.listening()).find((s) => s.port === port);
 export const runtimePorts = async () => [...new Set((await system.listening()).filter((s) => RUNTIME.test(s.name) && s.port >= 1024 && s.port < 49152).map((s) => s.port))];

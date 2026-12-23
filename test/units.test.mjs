@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { calc, cleanUrl, siteSearch } from '../src/app/find.mjs';
+import { isGuarded } from '../src/app/dev-servers.mjs';
 import { merge } from '../src/app/merge.mjs';
 
 test('sums typed in the address bar', () => {
   for (const [text, want] of [['12*3.5', '42'], ['(1+2)*3', '9'], ['0.1+0.2', '0.3'], ['2^-1', '0.5'], ['-2^2', '-4'], ['1,250,000*8/100', '100000'], ['10 % 4', '2'], ['1/0', null], ['2+', null], ['(1+2', null], ['3000', null], ['10.0.0.1', null], ['a+b', null]]) assert.equal(calc(text), want, text);
+});
+
+test('folders that macOS asks about are known', { skip: process.platform === 'win32' }, () => {
+  for (const [path, want] of [['/Users/a/Desktop/app', true], ['/Users/a/Desktop', true], ['/Users/a/Documents/x', true], ['/Users/a/Library/CloudStorage/Drive/x', true], ['/Volumes/disk/x', true], ['/Users/a/code/app', false], ['/Users/a/Desktops/app', false], ['/Users/b/Desktop/app', false]]) assert.equal(isGuarded(path, '/Users/a'), want, path);
 });
 
 test('links lose tracking and keep the rest', () => {

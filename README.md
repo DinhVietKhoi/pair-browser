@@ -100,6 +100,7 @@ Download the file for your system from [Releases](https://github.com/DinhVietKho
 The builds are not signed by Apple or Microsoft, so the first start is blocked. You do this once; later updates install from inside the app.
 
 - **macOS, "Apple could not verify…"**: open **System Settings > Privacy & Security**, scroll to Security and choose **Open Anyway**.
+- **macOS asks about your Desktop or Documents folder**: only after you choose **Show branch names** or load test results, because your project is in that folder. It asks again after an update, since the app is not signed.
 - **macOS, "is damaged"**: choose Cancel, then run `xattr -dr com.apple.quarantine "/Applications/Pair Browser.app"` in a terminal. It removes the "downloaded from the internet" mark.
 - **Windows, SmartScreen**: choose **More info**, then **Run anyway**.
 - **Linux AppImage**: `chmod +x` the file, then open it.

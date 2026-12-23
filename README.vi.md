@@ -101,6 +101,7 @@ Bản cài chưa ký với Apple và Microsoft nên lần đầu mở sẽ bị 
 - **macOS báo "Apple could not verify…"**: vào **System Settings > Privacy & Security**, kéo xuống mục Security, bấm **Open Anyway**.
 - **macOS báo "is damaged"**: bấm Cancel, rồi chạy `xattr -dr com.apple.quarantine "/Applications/Pair Browser.app"` trong terminal. Lệnh này gỡ dấu "tải từ internet".
 - **Windows SmartScreen**: bấm **More info** rồi **Run anyway**.
+- **macOS hỏi quyền đọc Desktop hay Documents**: chỉ hỏi sau khi bạn bấm **Show branch names** hoặc mở kết quả test, vì project nằm trong thư mục đó. Cập nhật xong sẽ hỏi lại vì app chưa ký.
 - **Linux AppImage**: `chmod +x` file đó rồi mở.
 
 Mở app, bấm **Connect Claude Code** ở màn mở đầu rồi chạy lệnh vừa copy trong terminal. Sau lần mở đầu tiên đó, app chưa mở thì agent tự mở.

@@ -1,3 +1,4 @@
+import { app } from 'electron';
 import { execFile, fork } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -5,10 +6,16 @@ import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { config } from './config.mjs';
-import { findServer, runtimePorts, serverEnv, serverRoot } from './dev-servers.mjs';
+import { findServer, isGuarded, runtimePorts, serverEnv, serverRoot } from './dev-servers.mjs';
 import { TraceMap, originalPositionFor } from '@jridgewell/trace-mapping';
 
 const run = promisify(execFile);
+let mayRead = process.platform !== 'darwin' || !app.isPackaged;
+export const readsFolders = () => mayRead;
+export function allowFolders() {
+  mayRead = true;
+  servers.clear();
+}
 const WORKER = fileURLToPath(new URL('./babel-worker.mjs', import.meta.url));
 const servers = new Map();
 const cache = new Map();
@@ -60,7 +67,8 @@ export async function devServer(url) {
     const server = await findServer(+u.port);
     const pid = server?.pid;
     const root = pid && (await serverRoot(pid));
-    if (root) {
+    if (root && !mayRead && isGuarded(root)) info = { port: +u.port, pid: +pid, root, branch: null, api: null, locked: true };
+    else if (root) {
       const branch = await run('git', ['-C', root, 'branch', '--show-current']).then((r) => r.stdout.trim() || 'detached', () => null);
       const env = await serverEnv(pid);
       const files = await Promise.all(['.env', '.env.local', '.env.development', '.env.development.local'].map((f) => readFile(join(root, f), 'utf8').catch(() => '')));
@@ -78,7 +86,7 @@ export async function localServers() {
   try {
     const ports = (await runtimePorts()).slice(0, 12);
     const list = await Promise.all(ports.map((p) => devServer(`http://localhost:${p}`)));
-    return list.filter((s) => s && s.branch !== null && existsSync(join(s.root, 'package.json')));
+    return list.filter((s) => s?.locked || (s && s.branch !== null && existsSync(join(s.root, 'package.json'))));
   } catch {
     return [];
   }
@@ -117,6 +125,7 @@ async function load(url, root) {
 export async function locate(frame) {
   const server = await devServer(frame.url);
   if (!server) return null;
+  if (server.locked) return { file: new URL(frame.url).pathname.slice(1), line: null, note: 'line unknown: the user has not let Pair Browser read project folders. They can click Show branch names on the start page' };
   const entry = await load(frame.url, server.root).catch(() => null);
   if (!entry) return null;
   const rel = relative(server.root, entry.file).split(sep).join('/');
