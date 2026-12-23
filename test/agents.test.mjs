@@ -192,6 +192,10 @@ test('watching a script does not move its clicks or change its page size', async
     for (const page of pages) {
       await page.goto(base);
       await page.evaluate(() => addEventListener('mousedown', (e) => (window.hit = [e.clientX, e.clientY])));
+      await until('the page to take clicks', async () => {
+        await page.mouse.click(5, 5);
+        return page.evaluate(() => !!window.hit);
+      });
     }
     for (const round of [1, 2]) {
       for (const page of pages) {
