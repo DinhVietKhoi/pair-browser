@@ -39,19 +39,26 @@ export function createAdblock({ isExempt }) {
     engine = fresh;
     opened();
   }
-  const refresh = () => load().catch((e) => console.error('ad filters were not updated:', e.message));
+  const refresh = () => load().catch((e) => console.error('ad filters were not updated:', e.message)).finally(opened);
 
   const early = (host) => (EARLY.includes(host) ? cosmetics(`https://${host}/`).scripts.map((s) => `try {\n${s}\n} catch {}`).join('\n') : null);
 
   ipcMain.on('ads:early', async (e) => {
-    const { url } = e.senderFrame ?? {};
-    if (on) await Promise.race([opening, sleep(4000)]);
-    e.returnValue = on && engine && url && !isExempt(e.sender.getURL() || url) ? early(new URL(url).hostname) : null;
+    let script = null;
+    try {
+      const { url } = e.senderFrame ?? {};
+      if (on) await Promise.race([opening, sleep(4000)]);
+      if (on && engine && url && !isExempt(e.sender.getURL() || url)) script = early(new URL(url).hostname);
+    } catch (err) {
+      console.error('the YouTube blocker did not start:', err.message);
+    } finally {
+      e.returnValue = script;
+    }
   });
-  ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', () => on && !!engine);
+  ipcMain.handle('@ghostery/adblocker/is-mutation-observer-enabled', (e) => on && !!engine && e.senderFrame === e.sender.mainFrame);
   ipcMain.handle('@ghostery/adblocker/inject-cosmetic-filters', async (e, _url, msg) => {
     const frame = e.senderFrame;
-    if (!frame || !active(frame.top?.url) || !/^https?:/.test(frame.url)) return;
+    if (!frame || frame !== e.sender.mainFrame || !active(frame.url)) return;
     const { active: applies, styles, scripts } = cosmetics(frame.url, msg);
     if (applies === false) return;
     if (styles) e.sender.insertCSS(styles, { cssOrigin: 'user' }).catch(() => {});

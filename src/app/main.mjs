@@ -558,7 +558,7 @@ function push() {
         tabs: ordered().map((t) => asleep.has(t.id) ? { id: t.id, title: t.title, url: t.url, label: t.label, pinned: !!t.pinned, icon: t.icon, color: colorOf(t), asleep: true } : ({
           id: t.id,
           title: t.wc.getTitle(),
-          url: t.wc.getURL().replace(/^about:blank$/, ''),
+          url: t.failed?.url ?? t.wc.getURL().replace(/^about:blank$/, ''),
           label: t.label,
           pinned: !!t.pinned,
           color: colorOf(t),

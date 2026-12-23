@@ -150,7 +150,8 @@ details summary span:first-child { flex: 1; min-width: 0; overflow: hidden; text
 #profile:hover { border-color: var(--agent); }
 #profile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #profile i, .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--soft); flex: none; }
-.mixed .who:not(.agent) { background: var(--tint, var(--soft)); }
+.tab .who:not(.agent) { background: var(--soft); }
+.tab.mixed .who:not(.agent) { background: var(--tint); }
 .tab.shown { outline: 1.5px solid var(--agent); outline-offset: -1.5px; }
 .tab .fav { position: relative; }
 .tab.mixed::before { content: ''; position: absolute; z-index: 1; left: 21px; top: 21px; width: 9px; height: 9px; border-radius: 50%; background: var(--tint); border: 1.5px solid var(--panel); pointer-events: none; }
