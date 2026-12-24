@@ -59,7 +59,8 @@ It has no extensions and plays no Netflix. See [what it does not do](#what-it-do
 ## For everyday browsing
 
 - **English and Vietnamese**, following the language of your computer. Change it in **Settings > General > Language**.
-- **Block ads** is a switch in the bar. It covers YouTube too, with the open source Ghostery engine and public filter lists. Your dev hosts are left alone.
+- **Tools** in the bar lists the grid, ad blocking, picture in picture, the side panel and more, each with a line that says what it does.
+- **Block ads** is a switch in Tools. It covers YouTube too, with the open source Ghostery engine and public filter lists. Your dev hosts are left alone.
 - **Saved passwords** are encrypted with the system keychain, filled after your first click or key press on the page, and imported from a CSV file of another browser. Agents never get them.
 - **Dangerous sites** on public phishing and malware lists are stopped before they load.
 - **Background tabs sleep** after 10 minutes and give their memory back. A tab stays awake while it plays sound, uses the camera, holds something you typed or ticked, or asks before leaving.

@@ -59,7 +59,8 @@ Nó không cài được extension và không xem được Netflix. Đọc [nh�
 ## Dùng hằng ngày
 
 - **Tiếng Việt và tiếng Anh**, theo ngôn ngữ của máy. Đổi trong **Cài đặt > Chung > Ngôn ngữ**.
-- **Chặn quảng cáo** là công tắc trên thanh công cụ, chặn cả quảng cáo YouTube, bằng bộ lọc mã nguồn mở của Ghostery. Trang dev của bạn thì không đụng tới.
+- **Công cụ** trên thanh công cụ gom lưới, chặn quảng cáo, hình trong hình, bảng bên phải và nhiều thứ khác, mỗi món có một dòng giải thích.
+- **Chặn quảng cáo** là công tắc trong Công cụ, chặn cả quảng cáo YouTube, bằng bộ lọc mã nguồn mở của Ghostery. Trang dev của bạn thì không đụng tới.
 - **Mật khẩu đã lưu** được mã hoá bằng keychain của máy, tự điền sau lần bấm hoặc gõ phím đầu tiên trên trang, nhập được từ file CSV của browser khác. Agent không lấy được.
 - **Trang nguy hiểm** có trong danh sách lừa đảo / mã độc công khai thì bị chặn trước khi tải.
 - **Tab nền tự ngủ** sau 10 phút để trả lại RAM. Tab đang phát tiếng, dùng camera, có thứ bạn đang gõ hoặc tick dở, hay có hỏi trước khi rời trang thì không ngủ.

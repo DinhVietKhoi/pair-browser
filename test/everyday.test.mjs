@@ -223,17 +223,81 @@ test('profiles are edited, show who is signed in and can keep their tabs apart',
   await page(`document.cookie = 'SID=1; path=/'`);
   await until('the account', async () => (await find('Boss')).account?.email === 'lan@example.com');
   assert.equal((await find('Me')).account, null);
-  await cmd('separate', { on: true });
   await until('only its tabs', async () => (await state()).tabs.every((t) => t.label === 'Boss'));
   await cmd('switchProfile', { id: 'default' });
-  await until('the other tabs', async () => (await state()).profile === 'default' && (await state()).tabs.every((t) => t.label === 'Me'));
-  await cmd('separate', { on: false });
-  await cmd('saveProfile', { id: 'default', label: 'Default' });
+  await until('the other tabs and a new one', async () => {
+    const s = await state();
+    return s.profile === 'default' && s.tabs.every((t) => t.label === 'Me') && s.tabs.find((t) => t.id === s.active)?.url === '';
+  });
+  const blanks = async () => (await state()).tabs.filter((t) => !t.url).length;
+  const before = await blanks();
   await cmd('switchProfile', { id });
-  await until('everything back', async () => new Set((await state()).tabs.map((t) => t.label)).size > 1);
-  await cmd('close', { id: (await state()).active });
+  await cmd('switchProfile', { id: 'default' });
+  await until('back again', async () => (await state()).profile === 'default');
+  assert.equal(await blanks(), before, 'the empty tab is used again');
+  await cmd('saveProfile', { id: 'default', label: 'Default' });
   await cmd('activate', { id: (await state()).tabs.find((t) => t.url.endsWith('/google-in')).id });
   await cmd('close', { id: (await state()).active });
+  await cmd('activate', { id: (await state()).tabs.findLast((t) => t.url.endsWith('/me')).id });
+});
+
+test('a profile moves to its own window, joins the grid, splits again and comes home', async () => {
+  const mine = async () => (await targets()).filter((t) => /ui\/index\.html/.test(t.url));
+  const { id } = (await state()).profiles.find((p) => p.label === 'Boss');
+  const [first] = await mine();
+  assert.equal((await mine()).length, 1);
+  await cmd('profileWindow', { id });
+  const second = await until('a second window', async () => (await mine()).find((t) => t.id !== first.id));
+  const there = () => evalIn(second, 'typeof state === "undefined" ? null : JSON.stringify([state.window, state.tabs.map((t) => t.label), state.profile])').then((r) => r && JSON.parse(r));
+  await until('only its tabs there', async () => {
+    const s = await there();
+    return s?.[0] === id && s[1].length > 0 && s[1].every((l) => l === 'Boss') && s[2] === id;
+  });
+  assert.ok((await state()).tabs.every((t) => t.label !== 'Boss'));
+  assert.equal((await state()).window, null);
+  await cmd('grid', { by: 'profiles' });
+  await until('one window with both', async () => (await mine()).length === 1 && new Set((await state()).tabs.map((t) => t.label)).size > 1 && (await state()).grid?.length >= 2);
+  await cmd('grid');
+  await until('two windows again', async () => (await mine()).length === 2 && !(await state()).grid && (await state()).tabs.every((t) => t.label !== 'Boss'));
+  const again = (await mine()).find((t) => t.id !== first.id);
+  await until('its shell', () => evalIn(again, 'typeof state !== "undefined" && !!state?.window'));
+  await evalIn(again, 'pair.cmd("joinWindow"); 0');
+  await until('one window', async () => (await mine()).length === 1);
+  await cmd('switchProfile', { id });
+  await until('its tabs are kept', async () => (await state()).tabs.some((t) => t.url.endsWith('/signs-in')));
+  await cmd('switchProfile', { id: 'default' });
+});
+
+test('the tools say what they do, and the side panel closes and opens', async () => {
+  await ui('showTools()');
+  const rows = JSON.parse(await ui("JSON.stringify([...document.querySelectorAll('#drop .option')].map((o) => [o.querySelector('b').textContent, o.querySelector('.dim').textContent, !!o.querySelector('input, button')]))"));
+  assert.ok(rows.length >= 7);
+  for (const [name, about, control] of rows) assert.ok(name && about.length > 15 && control, name);
+  await ui('hide()');
+  await cmd('go', { url: `${base.replace('site.', '')}/side` });
+  await until('dev page', async () => (await state()).dev);
+  const shown = () => ui("getComputedStyle(document.querySelector('aside')).display !== 'none'");
+  await until('panel', shown);
+  const narrow = await ui("$('stage').getBoundingClientRect().width");
+  await ui("document.getElementById('shut-side').click()");
+  await until('panel closed', async () => !(await shown()));
+  assert.ok((await ui("$('stage').getBoundingClientRect().width")) > narrow + 200);
+  await ui('showTools()');
+  await ui(`document.querySelector('#drop input[aria-label="Side panel"]').click()`);
+  await until('panel open again', shown);
+  await ui('hide()');
+});
+
+test('closing tabs never touches the tabs of another profile', async () => {
+  const { id } = (await state()).profiles.find((p) => p.label === 'Boss');
+  await cmd('switchProfile', { id });
+  for (const t of (await state()).tabs.filter((t) => t.label === 'Boss' && t.url)) await cmd('close', { id: t.id });
+  await until('still in the profile', async () => {
+    const s = await state();
+    return s.profile === id && s.tabs.length > 0 && s.tabs.every((t) => t.label === 'Boss' && !t.url);
+  });
+  await cmd('switchProfile', { id: 'default' });
+  await until('the others are here', async () => (await state()).tabs.some((t) => t.url.endsWith('/me')));
   await cmd('activate', { id: (await state()).tabs.findLast((t) => t.url.endsWith('/me')).id });
 });
 
@@ -713,7 +777,7 @@ for (const lang of ['en', 'vi']) test(`no label is cut off or spills out of its 
       state = keep; pane = was; paneKey = ''; draw();
       return [...new Set(out)];
     })()`)));
-    for (const name of ['showProfiles', 'editProfile', 'showSets', 'showPlaces', 'showLogins', 'showHistory', 'showDownloads', 'showSketch', 'showMenu', "showSettings('General')", "showSettings('Tabs')", "showSettings('Privacy')", "showSettings('Agents')", "showSettings('About')"])
+    for (const name of ['showProfiles', 'editProfile', 'showSets', 'showPlaces', 'showLogins', 'showHistory', 'showDownloads', 'showSketch', 'showMenu', 'showTools', "showSettings('General')", "showSettings('Tabs')", "showSettings('Privacy')", "showSettings('Agents')", "showSettings('About')"])
       found.push(...(await ui(`Promise.resolve(${name.endsWith(')') ? name : `${name}()`}).then(() => { const r = scan(innerWidth + ' ${name.replace(/'/g, '')}'); hide(); return r; })`)));
   }
   await send('Emulation.clearDeviceMetricsOverride');

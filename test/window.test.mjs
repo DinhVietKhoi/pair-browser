@@ -3,9 +3,9 @@ import { after, before, test } from 'node:test';
 import { openWindow, skip, wait, whole } from './open-window.mjs';
 
 const TIMES = +(process.env.PAIR_TIMES ?? 3);
-let ui, cmd, onWindow, picture, painted, isPage, base, stop;
+let wholeScreen, ui, cmd, onWindow, picture, painted, isPage, base, stop;
 before(async () => {
-  if (!skip) ({ ui, cmd, onWindow, picture, painted, isPage, base, stop } = await openWindow({ port: +(process.env.PAIR_TEST_PORT ?? 9377), profiles: ['a', 'b', 'c'], tabs: [['/one'], ['/two', 'a'], ['/three', 'b'], ['/four', 'c']] }));
+  if (!skip) ({ ui, cmd, onWindow, picture, painted, isPage, wholeScreen, base, stop } = await openWindow({ port: +(process.env.PAIR_TEST_PORT ?? 9377), profiles: ['a', 'b', 'c'], tabs: [['/one'], ['/two', 'a'], ['/three', 'b'], ['/four', 'c']] }));
 });
 after(() => stop?.());
 
@@ -30,7 +30,7 @@ test('every page of the grid is really painted, also after sleep and a new windo
 });
 
 test('panels float over the page and leave it in place', { skip }, async () => {
-  for (const [name, open] of [['settings', "showSettings('General')"], ['agents', "showSettings('Agents')"], ['menu', 'showMenu()'], ['profiles', 'showProfiles(false)'], ['history', 'showHistory()']]) {
+  for (const [name, open] of [['settings', "showSettings('General')"], ['agents', "showSettings('Agents')"], ['menu', 'showMenu()'], ['tools', 'showTools()'], ['profiles', 'showProfiles(false)'], ['history', 'showHistory()']]) {
     for (const grid of [true, false]) {
       if ((await ui('!!state.grid')) !== grid) await cmd('grid', grid ? { by: 'profiles' } : {});
       await wait(600);
@@ -66,4 +66,30 @@ test('a new tab opens inside the cell of its profile', { skip }, async () => {
   await ui("showSettings('General').then(() => 0)");
   await wait(600);
   await picture('dark');
+});
+
+test('a profile gets its own window, and the grid brings them together', { skip }, async () => {
+  await cmd('setting', { name: 'theme', value: 'light' });
+  await ui('hide()');
+  await cmd('grid', { by: 'profiles' });
+  await wait(300);
+  if (await ui('!!state.grid')) await cmd('grid');
+  await wait(500);
+  await cmd('switchProfile', { id: 'a' });
+  await wait(700);
+  assert.ok(await ui("state.tabs.every((t) => t.profile === 'a')"));
+  await picture('switched');
+  await cmd('profileWindow', { id: 'b' });
+  await wait(2000);
+  assert.ok(await ui("state.tabs.every((t) => t.profile !== 'b') && state.profiles.find((p) => p.id === 'b').window"));
+  wholeScreen('two-windows');
+  await cmd('grid', { by: 'profiles' });
+  await wait(2000);
+  assert.equal(await ui('state.grid.length'), 4);
+  assert.equal(await onWindow('BaseWindow.getAllWindows().length'), 1);
+  await picture('together');
+  await cmd('grid');
+  await wait(2000);
+  assert.equal(await onWindow('BaseWindow.getAllWindows().length'), 2);
+  wholeScreen('split-again');
 });

@@ -63,6 +63,7 @@ export async function openWindow({ port, profiles, tabs, settings = {}, body = '
       return [b[at + 2], b[at + 1], b[at]];
     };
   }
+  const wholeScreen = (name) => LINUX && execFileSync('import', ['-window', 'root', join(shots, `${name}.png`)]);
   const isPage = ([r, g, b]) => (b > 150 && r < 110) || (g > 100 && r < 80);
   async function painted(name, selector) {
     let parts = await paintedNow(name, selector);
@@ -105,6 +106,6 @@ export async function openWindow({ port, profiles, tabs, settings = {}, body = '
     }
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   };
-  return { ui, main, cmd, onWindow, picture, painted, isPage, base, home, stop, pid: app.pid };
+  return { ui, main, cmd, onWindow, picture, painted, isPage, wholeScreen, base, home, stop, pid: app.pid };
 }
 export const whole = (parts, n) => assert.ok(parts.length === n && parts.every((p) => p > 90), `painted percent of each page: ${parts.join(', ')}`);

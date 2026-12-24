@@ -156,14 +156,12 @@ const still = (t) =>
 
 function drawGrid() {
   $('grid').hidden = !state.grid;
-  $('gridder').setAttribute('aria-pressed', String(!!state.grid));
+  $('ungrid').hidden = !state.grid;
   $('gridby').hidden = !state.grid || state.profiles.length < 2;
   $('pager').hidden = !(state.pages > 1);
   $('pageno').textContent = `${state.page + 1} / ${state.pages}`;
   $('pager').firstElementChild.disabled = state.page === 0;
   $('pager').lastElementChild.disabled = state.page >= state.pages - 1;
-  $('light').hidden = !state.grid;
-  $('light').setAttribute('aria-pressed', String(!!state.light));
   for (const b of $('gridby').children) b.setAttribute('aria-pressed', String(b.dataset.by === state.gridBy));
   for (const id of thumbs.keys()) if (!state.tabs.some((t) => t.id === id)) thumbs.delete(id);
   if (!state.grid) return;
@@ -396,14 +394,16 @@ function showProfiles(fresh = true) {
     p.isPrivate && h('span', { class: 'pill' }, L('Hidden from agents')),
     p.id === state.profile ? h('span', { class: 'pill good' }, L('In use')) : p.tabs > 0 && h('span', { class: 'dim' }, `${p.tabs} ${p.tabs === 1 ? 'tab' : 'tabs'}`),
     tab?.url && !tab.agent && p.id !== state.profile && h('button', { class: 'quiet', title: L`Open ${hostOf(tab.url)} as ${p.label}`, onclick: () => { hide(); cmd('openAs', { profile: p.id }); } }, L('Open this page')),
+    p.id === state.window ? h('button', { class: 'quiet', title: L('Move these tabs back to the main window'), onclick: () => { hide(); cmd('joinWindow'); } }, L('Close window'))
+      : p.window ? h('button', { class: 'quiet', onclick: () => { hide(); cmd('profileWindow', { id: p.id }); } }, L('Show window'))
+      : p.canSplit && h('button', { class: 'quiet', title: L`Move the tabs of ${p.label} to their own window`, onclick: () => { hide(); cmd('profileWindow', { id: p.id }); } }, L('New window')),
     h('button', { class: 'quiet', onclick: () => { hide(); cmd('googleAccount', { id: p.id }); } }, p.account ? L('Account') : L('Sign in')),
     h('button', { class: 'quiet', 'aria-label': L`Edit ${p.label}`, onclick: () => editProfile(p) }, L('Edit')));
   show('panel people', panel(L('Profiles'),
     h('p', { class: 'dim' }, L('Each profile keeps its own sign-ins, so you can be several people on one site at once.')),
     h('div', { class: 'lines' }, state.profiles.map(row)),
     h('div', { class: 'row' },
-      h('button', { class: 'primary', onclick: () => editProfile() }, L('Add a profile')),
-      h('label', { class: 'row push' }, h('input', { type: 'checkbox', class: 'switch', checked: state.separate, onchange: (e) => cmd('separate', { on: e.currentTarget.checked }) }), L('Show only the tabs of the profile in use')))));
+      h('button', { class: 'primary', onclick: () => editProfile() }, L('Add a profile')))));
   if (fresh) cmd('accounts').then(() => setTimeout(() => $('drop').querySelector('.person') && showProfiles(false), 200));
 }
 
@@ -598,6 +598,13 @@ async function showDownloads() {
 }
 const ICONS = {
   agent: 'M4 4l5 12 2-5 5-2z',
+  grid: 'M3 3.500h5.800V9H3zM11.200 3.500H17V9h-5.800zM3 11.500h5.800V17H3zM11.200 11.500H17V17h-5.800z',
+  people: 'M7.500 4a2.700 2.700 0 1 0 0 5.400 2.700 2.700 0 0 0 0-5.400zM2.500 16c.4-3 2.300-4.500 5-4.500s4.600 1.500 5 4.500M12.500 4.300a2.600 2.600 0 0 1 0 4.900M14.500 11.900c1.700.6 2.700 2 3 4.100',
+  leaf: 'M4 16c0-8 4-12 12.500-12.500C17 12 13 16 7 15.500M4 17c1-4 4-7 8-9',
+  shield: 'M10 2.800l6 2.200v4.500c0 3.700-2.400 6.300-6 7.700-3.600-1.400-6-4-6-7.700V5zM7.500 9.800l1.800 1.800 3.300-3.500',
+  panel: 'M3 4h14v12H3zM12 4v12',
+  half: 'M10 3.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10 3.500v13M12.500 5v10',
+  code: 'M7 6l-4 4 4 4M13 6l4 4-4 4',
   read: 'M3 4.5h5.5A1.5 1.5 0 0 1 10 6v10a1.5 1.5 0 0 0-1.5-1.5H3zM17 4.5h-5.5A1.5 1.5 0 0 0 10 6v10a1.5 1.5 0 0 1 1.5-1.5H17z',
   words: 'M3 5h8M7 3v2M4.5 11c2.5-.8 4-3 4.5-6M5 7.500c.8 1.700 2.300 3 4.500 3.500M10.500 17l3-8 3 8M11.500 14.500h4',
   pip: 'M3 5h14v10H3zM11 10.500h4V13h-4z',
@@ -680,6 +687,28 @@ function showMenu() {
   menu.querySelector('button:not(:disabled)')?.focus({ focusVisible: false });
 }
 
+function showTools() {
+  const tab = state.tabs.find((t) => t.id === state.active);
+  const web = /^https?:/.test(tab?.url ?? '') && !tab.agent;
+  const key = (mac, other) => (window.pair.mac ? mac : other);
+  const run = (name, args) => () => {
+    hide();
+    cmd(name, args).then(told);
+  };
+  const row = (icon, title, about, control, keys) => h('div', { class: 'option' }, glyph(icon), h('div', {}, h('span', {}, h('b', {}, title), keys && h('kbd', {}, keys)), h('span', { class: 'dim' }, about)), control);
+  const flip = (label, checked, act, disabled) => h('input', { type: 'checkbox', role: 'switch', class: 'switch', 'aria-label': label, checked, disabled, onchange: (e) => act(e.currentTarget.checked) });
+  const button = (label, text, act, disabled) => h('button', { class: 'soft', 'aria-label': label, disabled, onclick: act }, text);
+  show('panel tools', panel(L('Tools'),
+    row('grid', L('Grid'), L('See several tabs side by side in one window.'), flip(L('Grid'), !!state.grid, run('grid')), key('⇧⌘G', 'Ctrl+Shift+G')),
+    state.profiles.length > 1 && row('people', L('Grid of profiles'), L('One page of every profile side by side. Separate windows join in, and split again when you leave.'), flip(L('Grid of profiles'), !!state.grid && state.gridBy === 'profiles', (on) => run('grid', on ? { by: 'profiles' } : {})())),
+    row('leaf', L('Light grid'), L('Only the page you use runs. The others rest as pictures to save memory. Click one to wake it.'), flip(L('Light grid'), !!state.light, (on) => cmd('light', { on }))),
+    row('shield', L('Block ads'), L('Hides ads and trackers. The page reloads. Your dev sites are left alone.'), flip(L('Block ads'), state.ads, () => cmd('ads'))),
+    row('pip', L('Picture in picture'), L('The video floats above other windows while you do something else.'), button(L('Picture in picture'), state.floating ? L('Stop') : L('Start'), run('pip'), !web)),
+    row('panel', L('Side panel'), L('Notes, errors, requests and storage of a dev page, on the right.'), flip(L('Side panel'), state.side, (value) => cmd('setting', { name: 'side', value }))),
+    row('half', L('Light or dark page'), L('Switches the theme of a dev page to check both.'), button(L('Light or dark page'), L('Switch'), run('theme'), !web || !state.dev)),
+    row('code', L('DevTools'), L('Inspect elements, console and network, like in Chrome.'), button(L('DevTools'), L('Open'), run('devtools'), !web), key('⌥⌘I', 'Ctrl+Shift+I'))));
+}
+
 let section = 'General';
 const sessionList = () =>
   state.sessions.length
@@ -715,8 +744,7 @@ async function showSettings(open = section) {
       row(L('Reopen tabs at start'), L('Continue where you left off.'), flip(L('Reopen tabs at start'), s.restore, set('restore'))),
       row(L('Sleep unused tabs'), L('Frees memory. A tab wakes up when you go back to it.'), choice(L('Sleep unused tabs'), s.sleep, [[5, L('After 5 minutes')], [10, L('After 10 minutes')], [30, L('After 30 minutes')], [60, L('After 1 hour')], [0, L('Never')]], (v) => set('sleep')(Number(v)))),
       row(L('Light grid'), L('Only the page you use runs in the grid. The others are pictures until you click them.'), flip(L('Light grid'), s.light, (on) => cmd('light', { on }))),
-      row(L('Pause video in background tabs'), L('Off: they keep playing, also with sound.'), flip(L('Pause video in background tabs'), s.pauseMedia, set('pauseMedia'))),
-      row(L('Only show the profile in use'), L('Hides tabs that belong to other profiles.'), flip(L('Only show the profile in use'), s.separate, (on) => cmd('separate', { on })))
+      row(L('Pause video in background tabs'), L('Off: they keep playing, also with sound.'), flip(L('Pause video in background tabs'), s.pauseMedia, set('pauseMedia')))
     ],
     Privacy: [
       row(L('Block ads and trackers'), L('The page reloads when you change this.'), flip(L('Block ads and trackers'), s.ads, () => cmd('ads'))),
@@ -794,8 +822,7 @@ function drawBar(tab) {
   document.body.classList.toggle('web', !state.dev);
   $('star').setAttribute('aria-pressed', String(state.starred));
   $('star').hidden = !tab?.url;
-  $('pip').hidden = !tab?.sound && !state.floating;
-  $('pip').setAttribute('aria-pressed', String(!!state.floating));
+  document.body.classList.toggle('noside', !state.side);
   render($('saved'), state.bookmarks, () => state.bookmarks.map(tile('dropBookmark')));
   render($('recent'), state.recent, () => state.recent.map(tile('forget')));
   $('marks').hidden = !state.bookmarks.length;
@@ -827,8 +854,6 @@ function drawBar(tab) {
     $('retry').hidden = danger;
     $('anyway').hidden = !danger;
   }
-  $('ads').setAttribute('aria-checked', String(state.ads));
-  $('ads').title = state.ads ? L('Ads are blocked. Your dev sites are left alone.') : L('Ads are shown');
   $('update').hidden = !state.update;
   if (state.update) {
     const { version, phase, percent } = state.update;
@@ -1009,6 +1034,7 @@ function draw() {
   const newest = state.picks[0]?.id ?? 0;
   const fresh = newest > lastPick && state.picks[0].state === 'draft';
   if (fresh) pane = 'picks';
+  if (fresh && !state.side && shown !== null) cmd('setting', { name: 'side', value: true });
   lastPick = Math.max(lastPick, newest);
   drawTabs();
   if (shown !== null && shown !== state.active && mode === 'list') hide();
@@ -1090,14 +1116,14 @@ window.pair.on('thumb', ({ id, src }) => {
 document.addEventListener('keydown', (e) => e.key === 'Escape' && mode && hide());
 document.body.classList.toggle('mac', window.pair.mac);
 $('keys').textContent = window.pair.mac ? '⌘L' : 'Ctrl+L';
-$('ads').addEventListener('click', () => cmd('ads'));
+$('tools').addEventListener('click', () => (mode === 'panel tools' ? hide() : showTools()));
+$('shut-side').addEventListener('click', () => cmd('setting', { name: 'side', value: false }));
 $('update').addEventListener('click', () => cmd('getUpdate').then((r) => r?.error && toast(r.error)));
 $('more').addEventListener('click', () => (mode === 'panel menu' ? hide() : showMenu()));
 $('connect').addEventListener('click', () => showSettings('Agents'));
 $('agents').addEventListener('click', () => (mode === 'panel settings' ? hide() : showSettings('Agents')));
 document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => cmd(b.dataset.cmd)));
 $('pager').addEventListener('click', (e) => e.target.dataset.step && cmd('gridPage', { at: state.page + Number(e.target.dataset.step) }));
-$('light').addEventListener('click', () => cmd('light'));
 $('gridby').addEventListener('click', (e) => e.target.dataset.by && e.target.dataset.by !== state.gridBy && cmd('grid', { by: e.target.dataset.by }));
 $('sizes').addEventListener('click', (e) => e.target.dataset.width !== undefined && cmd('viewport', { width: +e.target.dataset.width || null }));
 
