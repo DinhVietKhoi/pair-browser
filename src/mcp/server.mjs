@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { GUIDE } from '../agents.mjs';
 import { launchApp, startIsolated } from '../isolated.mjs';
 import { findEndpoint } from '../shared-paths.mjs';
+import { aboutSession } from './session.mjs';
 
 const ISOLATED = process.argv.includes('--isolated') || process.env.PAIR_ISOLATED === '1';
 const SHOW = process.argv.includes('--show');
@@ -17,6 +18,7 @@ const waiting = new Map();
 let socket = null;
 let connecting = null;
 let seq = 0;
+const started = Date.now();
 
 const dial = () =>
   new Promise((resolve, reject) => {
@@ -70,12 +72,23 @@ async function call(method, input) {
   return send(method, params);
 }
 
+let told = '';
+async function tell() {
+  if (ISOLATED) return;
+  const about = { ...(await aboutSession()), since: started };
+  if (!socket || JSON.stringify(about) === told) return;
+  told = JSON.stringify(about);
+  send('session', about);
+}
+
 const join = (start) =>
   (connecting ??= open(start)
     .then((fresh) => {
       socket = fresh;
       const folder = process.cwd() === homedir() ? '' : basename(process.cwd());
       send('hello', { name: server.server.getClientVersion()?.name ?? 'Agent', folder });
+      told = '';
+      tell();
     })
     .finally(() => (connecting = null)));
 
@@ -193,7 +206,7 @@ add('compare', 'Compare before / after screenshots: percent changed, changed are
 add('tabs', 'Open tabs with the folder, git branch and API of their dev server.', {}, READ);
 add('close', 'Close one tab, or every tab of this session.', { tab });
 
-const knock = () => !socket && !connecting && join(false).catch(() => {});
+const knock = () => (socket ? tell().catch(() => {}) : !connecting && join(false).catch(() => {}));
 if (!ISOLATED)
   server.server.oninitialized = () => {
     knock();

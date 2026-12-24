@@ -364,14 +364,20 @@ test('the grid can show profiles, each with its own tabs', async () => {
 test('an agent shows up as soon as its session starts and gets the shared rules', async () => {
   const folder = join(home, 'my-shop');
   mkdirSync(folder, { recursive: true });
+  const settled = join(home, 'claude-config');
+  mkdirSync(join(settled, 'sessions'), { recursive: true });
+  writeFileSync(join(settled, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, name: 'Checkout page', status: 'idle' }));
   const client = new Client({ name: 'codex-mcp-client', version: '1' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'src', 'mcp', 'server.mjs')], cwd: folder, env }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'src', 'mcp', 'server.mjs')], cwd: folder, env: { ...env, CLAUDE_CONFIG_DIR: settled } }));
   assert.match(client.getInstructions(), /same for every agent/);
-  await until('the agent', async () => (await state()).sessions.some((a) => a.name === 'Codex' && a.folder === 'my-shop'));
-  await until('chip', () => ui(`!document.getElementById('agents').hidden && /Codex/.test(document.getElementById('agents').title)`));
+  await until('the agent', async () => (await state()).sessions.some((a) => a.name === 'Codex' && a.folder === 'my-shop' && a.title === 'Checkout page' && a.status === 'idle' && !a.used));
+  assert.equal(await ui(`document.getElementById('agents').lastChild.textContent`), 'Agent ready');
+  await until('chip', () => ui(`!document.getElementById('agents').hidden && /Checkout page in my-shop/.test(document.getElementById('agents').title)`));
   await ui(`showSettings('Agents')`);
-  assert.match(await until('listed', () => ui(`document.getElementById('here')?.textContent`)), /my-shop/);
+  assert.match(await until('listed', () => ui(`document.getElementById('here')?.textContent`)), /Checkout page.*Codex.*my-shop.*waiting for you.*Not using the browser/);
   await ui('hide()');
+  await client.callTool({ name: 'tabs', arguments: {} });
+  await until('its name in the bar', () => ui(`document.getElementById('agents').lastChild.textContent === 'Checkout page'`));
   await client.close();
   await until('gone', async () => !(await state()).sessions.length);
 });
@@ -768,7 +774,7 @@ for (const lang of ['en', 'vi']) test(`no label is cut off or spills out of its 
         lastPick = 999; pane = id; paneKey = ''; draw(); out.push(...scan(innerWidth + ' ' + id + (recording ? ' recording' : '')));
       }
       for (const recording of [null, 12]) for (const update of [null, { version: '10.12.14', phase: 'loading', percent: 88 }]) {
-        state = { ...keep, dev: true, agents: ['Claude'], connected: true, recording, update, sessions: [{ id: 'a', name: 'Claude', folder: 'shop', tabs: 0 }, { id: 'b', name: 'Codex', folder: 'shop', tabs: 0 }], grid: [keep.active], gridBy: 'profiles', profiles: [own, { ...own, id: 'z', label: 'Work' }] };
+        state = { ...keep, dev: true, agents: ['Claude'], connected: true, recording, update, sessions: [{ id: 'a', name: 'Claude', title: 'A long name of a session that is about the checkout page', status: 'busy', since: 1798081005644, used: true, folder: 'shop', tabs: 0 }, { id: 'b', name: 'Codex', folder: 'shop', tabs: 0 }], grid: [keep.active], gridBy: 'profiles', profiles: [own, { ...own, id: 'z', label: 'Work' }] };
         draw(); out.push(...scan(innerWidth + ' grid' + (recording ? ' recording' : '')));
         const on = document.querySelector('.mate.on')?.getBoundingClientRect(); const strip = document.querySelector('.mates')?.getBoundingClientRect();
         if (!on || on.left < strip.left - 1 || on.left > strip.right - 20) out.push(innerWidth + ' the open tab of a profile is out of sight');

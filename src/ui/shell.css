@@ -365,3 +365,11 @@ body.float .cell .view.page { background: transparent; }
 .paneshead { display: flex; align-items: center; padding-right: 8px; }
 .paneshead #panes { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .paneshead .shut { flex: none; margin-top: 8px; }
+.agentline i.rest { background: transparent; outline: 1.5px solid var(--good); }
+.session { flex-wrap: nowrap; min-height: 46px; }
+.session > div { display: grid; min-width: 0; line-height: 1.4; }
+.session b, .session .dim { overflow: hidden; text-overflow: ellipsis; }
+.session b { white-space: nowrap; font-size: 13.5px; }
+#agents span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team .chip { display: flex; gap: 5px; align-items: center; }
+.team .chip .cut { max-width: 150px; }

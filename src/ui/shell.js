@@ -129,7 +129,7 @@ function drawTabs() {
         const shut = isFolded(g, list.length);
         const bad = list.filter((t) => t.errors).length;
         return h('div', { class: 'team' },
-          h('button', { class: 'chip', 'aria-expanded': String(!shut), title: shut ? L('Show these tabs') : L('Fold these tabs'), onclick: () => { folded.set(g, !shut); drawTabs(); } }, `${list[0].agent} ${list.length}`, bad > 0 && h('span', { class: 'n bad' }, L`${bad} with errors`)),
+          h('button', { class: 'chip', 'aria-expanded': String(!shut), title: `${list[0].agent}\n${shut ? L('Show these tabs') : L('Fold these tabs')}`, onclick: () => { folded.set(g, !shut); drawTabs(); } }, h('span', { class: 'cut' }, list[0].agent), ` ${list.length}`, bad > 0 && h('span', { class: 'n bad' }, L`${bad} with errors`)),
           h('button', { class: 'chip', title: L('Watch all of them side by side'), onclick: () => cmd('grid', { ids: list.map((t) => t.id) }) }, L('Watch')),
           ...list.filter((t) => !shut || t.id === state.active).map(drawTab));
       })
@@ -710,9 +710,17 @@ function showTools() {
 }
 
 let section = 'General';
+const nameOf = (a) => a.title || a.name;
 const sessionList = () =>
   state.sessions.length
-    ? state.sessions.map((a) => h('div', { class: 'agentline' }, h('i', { class: 'live' }), h('b', {}, a.name), a.folder && h('span', {}, L`in ${a.folder}`), h('span', { class: 'push' }, a.tabs ? `${a.tabs} ${a.tabs === 1 ? 'tab' : 'tabs'}` : L('Connected'))))
+    ? state.sessions.map((a) => {
+      const first = state.tabs.find((t) => t.group === a.id);
+      const hour = a.since && new Date(a.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return h('div', { class: 'agentline session' }, h('i', { class: a.status === 'idle' ? 'rest' : 'live' }),
+        h('div', {}, h('b', { title: nameOf(a) }, nameOf(a)),
+          h('span', { class: 'dim' }, [a.title && a.name, a.helper && L('helper agent'), a.folder && L`in ${a.folder}`, hour && L`since ${hour}`, a.status === 'busy' ? L('working') : a.status === 'idle' && L('waiting for you')].filter(Boolean).join(' · '))),
+        first ? h('button', { class: 'quiet push', onclick: () => { hide(); cmd('activate', { id: first.id }); } }, a.tabs === 1 ? L('Show its tab') : L`Show its ${a.tabs} tabs`) : h('span', { class: 'push dim' }, a.used ? L('No tab open') : L('Not using the browser')));
+    })
     : h('div', { class: 'agentline' }, h('i', {}), h('span', {}, L('No agent is connected. One that is set up appears here when its session starts.')));
 
 async function showSettings(open = section) {
@@ -834,8 +842,9 @@ function drawBar(tab) {
   const n = state.sessions.length;
   $('agents').hidden = !n && !state.connected;
   $('agents').classList.toggle('live', n > 0);
-  $('agents').lastChild.textContent = n > 1 ? L`${n} agents` : (state.agents[0] ?? L('No agent'));
-  $('agents').title = n ? L`Connected: ${state.sessions.map((a) => [a.name, a.folder].filter(Boolean).join(L(' in '))).join(', ')}` : L('No agent is connected');
+  const using = state.sessions.filter((a) => a.used || a.tabs);
+  $('agents').lastChild.textContent = using.length > 1 ? L`${using.length} agents` : using[0] ? nameOf(using[0]) : n ? L('Agent ready') : L('No agent');
+  $('agents').title = n ? L`Connected: ${state.sessions.map((a) => [nameOf(a), a.folder].filter(Boolean).join(L(' in '))).join(', ')}` : L('No agent is connected');
   $('agents').setAttribute('aria-label', $('agents').title);
   if ($('here')) render($('here'), state.sessions, sessionList);
   $('failed').hidden = !state.failed || !!state.grid;

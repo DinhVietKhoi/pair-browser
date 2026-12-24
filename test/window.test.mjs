@@ -79,6 +79,10 @@ test('a profile gets its own window, and the grid brings them together', { skip 
   await wait(700);
   assert.ok(await ui("state.tabs.every((t) => t.profile === 'a')"));
   await picture('switched');
+  await ui(`state = { ...state, connected: true, sessions: [{ id: 'x', name: 'Claude', title: 'Checkout page', folder: 'shop', status: 'busy', since: 1798081005644, used: true, tabs: 0 }, { id: 'y', name: 'Claude', title: 'review-diff', helper: true, folder: 'shop', status: 'idle', since: 1798091005644, tabs: 0 }] }; showSettings('Agents').then(() => 0)`);
+  await wait(500);
+  await picture('agent-names');
+  await ui('hide()');
   await cmd('profileWindow', { id: 'b' });
   await wait(2000);
   assert.ok(await ui("state.tabs.every((t) => t.profile !== 'b') && state.profiles.find((p) => p.id === 'b').window"));

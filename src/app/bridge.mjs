@@ -1,7 +1,7 @@
 import { chmodSync, existsSync, unlinkSync } from 'node:fs';
 import { createServer } from 'node:net';
 
-export function startBridge(path, handlers, onGone, redact) {
+export function startBridge(path, handlers, onGone, redact, onCall) {
   const isFile = process.platform !== 'win32';
   if (isFile && existsSync(path)) unlinkSync(path);
   let count = 0;
@@ -15,6 +15,7 @@ export function startBridge(path, handlers, onGone, redact) {
         message = JSON.parse(line);
         const fn = Object.hasOwn(handlers, message.method) ? handlers[message.method] : null;
         if (!fn) throw new Error(`unknown command ${message.method}`);
+        onCall(client, message.method);
         send({ id: message.id, result: redact(await fn(client, message.params ?? {})) });
       } catch (e) {
         send({ id: message?.id, error: redact(String(e?.message ?? e)) });

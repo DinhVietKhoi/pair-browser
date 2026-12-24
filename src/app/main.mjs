@@ -887,7 +887,7 @@ function pushHere() {
           live: isTest(t),
           still: isStill(t),
           keep: keeps(t),
-          agent: t.owner && (t.agentName ?? 'Agent'),
+          agent: t.owner && (live.get(t.owner)?.title || t.agentName || 'Agent'),
           errors: t.errors.length,
           loading: t.wc.isLoading(),
           icon: t.icon ?? null,
@@ -1584,10 +1584,16 @@ function signIn(tab, partition, account, base, path) {
 }
 
 const tools = {
+  session(client, { title, helper, status, since }) {
+    const a = live.get(client.id);
+    if (a) live.set(client.id, { ...a, title: String(title ?? '').slice(0, 80), helper: !!helper, status: ['busy', 'idle'].includes(status) ? status : null, since: Number(since) || null });
+    push();
+    return {};
+  },
   hello(client, { name, folder }) {
     if (!settings.get().connected) settings.set({ ...settings.get(), connected: true });
     client.name = [[/claude/i, 'Claude'], [/codex/i, 'Codex'], [/gemini/i, 'Gemini'], [/cursor/i, 'Cursor'], [/visual studio code|vscode/i, 'VS Code']].find(([re]) => re.test(name))?.[1] ?? String(name).slice(0, 24);
-    live.set(client.id, { name: client.name, folder: String(folder ?? '').slice(0, 60) });
+    live.set(client.id, { ...live.get(client.id), name: client.name, folder: String(folder ?? '').slice(0, 60) });
     push();
     return {};
   },
@@ -1885,7 +1891,12 @@ app.whenReady().then(() => {
     live.delete(client.id);
     mine(client).forEach((t) => closeTab(t.id));
     push();
-  }, redact);
+  }, redact, (client, method) => {
+    const a = live.get(client.id);
+    if (!a || a.used || ['hello', 'session'].includes(method)) return;
+    a.used = true;
+    push();
+  });
   setInterval(refreshServers, 15_000);
   if (config.progress && !ISOLATED) {
     setInterval(() => readsFolders() && readProgress(), 3000);
