@@ -756,6 +756,7 @@ function pushHere() {
         page: W.gridAt,
         light: light(),
         side: settings.get().side !== false,
+        pins: settings.get().pins ?? [],
         offer: offer?.tab === W.active ? { user: offer.user, host: offer.host, update: offer.update } : null,
         speed: tab?.speed ?? null,
         floating: !!tab?.floating,
@@ -1210,6 +1211,12 @@ const commands = {
     chromium: process.versions.chrome,
     update: updater.state()?.version ?? null
   }),
+  pinTool: ({ id, on }) => {
+    if (!['grid', 'people', 'light', 'ads', 'pip', 'side', 'theme', 'devtools'].includes(id)) return;
+    const rest = (settings.get().pins ?? []).filter((x) => x !== id);
+    settings.set({ ...settings.get(), pins: on ? [...rest, id] : rest });
+    push();
+  },
   setting: async ({ name, value }) => {
     const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], lang: ['system', 'en', 'vi'], sleep: [0, 5, 10, 30, 60], pauseMedia: [true, false], side: [true, false] };
     if (!allowed[name]?.includes(value)) return;

@@ -29,6 +29,13 @@ test('every page of the grid is really painted, also after sleep and a new windo
   }
 });
 
+test('pinned tools show in the bar', { skip }, async () => {
+  for (const id of ['grid', 'light', 'ads', 'pip', 'devtools']) await cmd('pinTool', { id, on: true });
+  await wait(400);
+  assert.equal(await ui("document.querySelectorAll('#pins button').length"), 5);
+  await picture('pins');
+});
+
 test('panels float over the page and leave it in place', { skip }, async () => {
   for (const [name, open] of [['settings', "showSettings('General')"], ['agents', "showSettings('Agents')"], ['menu', 'showMenu()'], ['tools', 'showTools()'], ['profiles', 'showProfiles(false)'], ['history', 'showHistory()']]) {
     for (const grid of [true, false]) {

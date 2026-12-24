@@ -358,7 +358,7 @@ body.float .cell .view.page { background: transparent; }
 .tools .option { justify-content: flex-start; gap: 14px; }
 .tools .option > div { flex: 1; }
 .tools .option > div > span:first-child { display: flex; align-items: baseline; gap: 8px; }
-.tools .option > :last-child { flex: none; }
+.tools .option > :is(input, button) { flex: none; }
 .tools .option > svg { flex: none; width: 20px; height: 20px; fill: none; stroke: var(--agent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .tools kbd { font: 11.5px/1 system-ui, sans-serif; color: var(--soft); }
 .tools :disabled { opacity: .45; cursor: default; }
@@ -381,3 +381,11 @@ body.float .cell .view.page { background: transparent; }
 .bunch .cut { max-width: 120px; }
 .bunch .many { font-weight: 500; color: var(--soft); }
 .bunch.open .many { color: var(--ink); }
+#pins { display: flex; gap: 2px; flex: none; }
+#pins[hidden] { display: none; }
+#pins svg, .pin svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#pins [aria-pressed=true], .pin[aria-pressed=true] { color: var(--agent); background: color-mix(in srgb, var(--agent) 14%, transparent); }
+.tools .pin { margin-left: -6px; }
+.pin[aria-pressed=true] svg { fill: color-mix(in srgb, currentColor 35%, transparent); }
+@media (max-width: 1240px) { #pins { display: none; } }
+@media (max-width: 1500px) { body:has(#rec:not([hidden]), #update:not([hidden])) #pins { display: none; } }
