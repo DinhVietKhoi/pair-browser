@@ -624,6 +624,7 @@ const ICONS = {
   words: 'M3 5h8M7 3v2M4.5 11c2.5-.8 4-3 4.5-6M5 7.500c.8 1.700 2.300 3 4.500 3.500M10.500 17l3-8 3 8M11.500 14.500h4',
   pip: 'M3 5h14v10H3zM11 10.500h4V13h-4z',
   pdf: 'M5 2.500h6.500L15 6v11.500H5zM11.500 2.500V6H15M8 11h4M8 14h4',
+  pin: 'M7 3h6M8 3v5l-2.500 3.500h9L12 8V3M10 11.500V17',
   print: 'M6 7V3h8v4M6 14H3.500V7h13v7H14M6 11.500h8V17H6z',
   camera: 'M3 6.500h3L7.500 4.500h5L14 6.500h3v9H3zM10 8.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z',
   rec: 'M10 3.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
@@ -702,26 +703,44 @@ function showMenu() {
   menu.querySelector('button:not(:disabled)')?.focus({ focusVisible: false });
 }
 
-function showTools() {
+function toolList() {
   const tab = state.tabs.find((t) => t.id === state.active);
   const web = /^https?:/.test(tab?.url ?? '') && !tab.agent;
   const key = (mac, other) => (window.pair.mac ? mac : other);
   const run = (name, args) => () => {
-    hide();
+    if (mode) hide();
     cmd(name, args).then(told);
   };
-  const row = (icon, title, about, control, keys) => h('div', { class: 'option' }, glyph(icon), h('div', {}, h('span', {}, h('b', {}, title), keys && h('kbd', {}, keys)), h('span', { class: 'dim' }, about)), control);
-  const flip = (label, checked, act, disabled) => h('input', { type: 'checkbox', role: 'switch', class: 'switch', 'aria-label': label, checked, disabled, onchange: (e) => act(e.currentTarget.checked) });
-  const button = (label, text, act, disabled) => h('button', { class: 'soft', 'aria-label': label, disabled, onclick: act }, text);
+  const people = !!state.grid && state.gridBy === 'profiles';
+  return [
+    { id: 'grid', icon: 'grid', title: L('Grid'), about: L('See several tabs side by side in one window.'), on: !!state.grid, act: run('grid'), keys: key('⇧⌘G', 'Ctrl+Shift+G') },
+    state.profiles.length > 1 && { id: 'people', icon: 'people', title: L('Grid of profiles'), about: L('One page of every profile side by side.'), on: people, act: run('grid', people ? {} : { by: 'profiles' }) },
+    { id: 'light', icon: 'leaf', title: L('Light grid'), about: L('Only the page you use runs. The others rest as pictures to save memory. Click one to wake it.'), on: !!state.light, act: () => cmd('light') },
+    { id: 'ads', icon: 'shield', title: L('Block ads'), about: L('Hides ads and trackers. The page reloads. Your dev sites are left alone.'), on: !!state.ads, act: () => cmd('ads') },
+    { id: 'pip', icon: 'pip', title: L('Picture in picture'), about: L('The video floats above other windows while you do something else.'), text: state.floating ? L('Stop') : L('Start'), act: run('pip'), disabled: !web },
+    { id: 'side', icon: 'panel', title: L('Side panel'), about: L('Notes, errors, requests and storage of a dev page, on the right.'), on: !!state.side, act: () => cmd('setting', { name: 'side', value: !state.side }) },
+    { id: 'theme', icon: 'half', title: L('Light or dark page'), about: L('Switches the theme of a dev page to check both.'), text: L('Switch'), act: run('theme'), disabled: !web || !state.dev },
+    { id: 'devtools', icon: 'code', title: L('DevTools'), about: L('Inspect elements, console and network, like in Chrome.'), text: L('Open'), act: run('devtools'), disabled: !web, keys: key('⌥⌘I', 'Ctrl+Shift+I') }
+  ].filter(Boolean);
+}
+const actNow = (id) => toolList().find((t) => t.id === id)?.act();
+function drawPins() {
+  const list = toolList().filter((t) => state.pins.includes(t.id));
+  $('pins').hidden = !list.length;
+  render($('pins'), list.map(({ id, title, on, disabled }) => [id, title, on, disabled]), () => list.map((t) => h('button', { class: 'icon', 'data-tool': t.id, 'aria-label': t.title, title: `${t.title}\n${t.about}`, ...(t.on !== undefined && { 'aria-pressed': String(t.on) }), disabled: t.disabled, onclick: () => actNow(t.id) }, glyph(t.icon))));
+}
+function showTools() {
+  const pin = (t) => h('button', { class: 'icon pin', 'aria-label': L`Pin ${t.title} to the bar`, title: L('Pin to the bar'), 'aria-pressed': String(state.pins.includes(t.id)), onclick: (e) => {
+    const on = e.currentTarget.getAttribute('aria-pressed') !== 'true';
+    e.currentTarget.setAttribute('aria-pressed', String(on));
+    cmd('pinTool', { id: t.id, on });
+  } }, glyph('pin'));
+  const control = (t) => t.on === undefined
+    ? h('button', { class: 'soft', 'aria-label': t.title, disabled: t.disabled, onclick: () => actNow(t.id) }, t.text)
+    : h('input', { type: 'checkbox', role: 'switch', class: 'switch', 'aria-label': t.title, checked: t.on, onchange: () => actNow(t.id) });
   show('panel tools', panel(L('Tools'),
-    row('grid', L('Grid'), L('See several tabs side by side in one window.'), flip(L('Grid'), !!state.grid, run('grid')), key('⇧⌘G', 'Ctrl+Shift+G')),
-    state.profiles.length > 1 && row('people', L('Grid of profiles'), L('One page of every profile side by side.'), flip(L('Grid of profiles'), !!state.grid && state.gridBy === 'profiles', (on) => run('grid', on ? { by: 'profiles' } : {})())),
-    row('leaf', L('Light grid'), L('Only the page you use runs. The others rest as pictures to save memory. Click one to wake it.'), flip(L('Light grid'), !!state.light, (on) => cmd('light', { on }))),
-    row('shield', L('Block ads'), L('Hides ads and trackers. The page reloads. Your dev sites are left alone.'), flip(L('Block ads'), state.ads, () => cmd('ads'))),
-    row('pip', L('Picture in picture'), L('The video floats above other windows while you do something else.'), button(L('Picture in picture'), state.floating ? L('Stop') : L('Start'), run('pip'), !web)),
-    row('panel', L('Side panel'), L('Notes, errors, requests and storage of a dev page, on the right.'), flip(L('Side panel'), state.side, (value) => cmd('setting', { name: 'side', value }))),
-    row('half', L('Light or dark page'), L('Switches the theme of a dev page to check both.'), button(L('Light or dark page'), L('Switch'), run('theme'), !web || !state.dev)),
-    row('code', L('DevTools'), L('Inspect elements, console and network, like in Chrome.'), button(L('DevTools'), L('Open'), run('devtools'), !web), key('⌥⌘I', 'Ctrl+Shift+I'))));
+    h('p', { class: 'dim' }, L('Pin a tool to keep its icon in the bar.')),
+    toolList().map((t) => h('div', { class: 'option' }, glyph(t.icon), h('div', {}, h('span', {}, h('b', {}, t.title), t.keys && h('kbd', {}, t.keys)), h('span', { class: 'dim' }, t.about)), control(t), pin(t)))));
 }
 
 let section = 'General';
@@ -862,6 +881,7 @@ function drawBar(tab) {
   $('agents').title = n ? L`Connected: ${state.sessions.map((a) => [nameOf(a), a.folder].filter(Boolean).join(L(' in '))).join(', ')}` : L('No agent is connected');
   $('agents').setAttribute('aria-label', $('agents').title);
   if ($('here')) render($('here'), state.sessions, sessionList);
+  drawPins();
   $('failed').hidden = !state.failed || !!state.grid;
   $('start').hidden = !!tab?.url || !!state.failed || !!state.grid;
   $('stage').classList.toggle('paged', !!state.grid || ($('start').hidden && $('failed').hidden));
@@ -1051,6 +1071,16 @@ function drawPanes() {
   $('pane').scrollTop = changedPane ? 0 : top;
 }
 
+const TIGHT = ['tight-1', 'tight-2', 'tight-3', 'tight-4', 'tight-5'];
+function fitBar() {
+  const bar = document.querySelector('.bar');
+  document.body.classList.remove(...TIGHT);
+  for (const level of TIGHT) {
+    if (bar.scrollWidth <= bar.clientWidth) return;
+    document.body.classList.add(level);
+  }
+}
+
 function draw() {
   if (!state) return;
   const tab = state.tabs.find((t) => t.id === state.active);
@@ -1066,6 +1096,7 @@ function draw() {
   shown = state.active;
   drawPanes();
   drawGrid();
+  fitBar();
   drawOffer();
   if (fresh) $('pane').querySelector('textarea')?.focus();
 }
@@ -1160,4 +1191,5 @@ const submit = (e) => {
 $('address').addEventListener('submit', submit);
 $('ask').addEventListener('submit', submit);
 new ResizeObserver(sendArea).observe($('stage'));
+new ResizeObserver(fitBar).observe(document.querySelector('.bar'));
 cmd('ready');

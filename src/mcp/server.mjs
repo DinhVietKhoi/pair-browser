@@ -154,7 +154,7 @@ add('login_as', 'Open a tab signed in as a test account, reusing the saved sessi
   base: z.string().optional().describe('Site origin; default comes from config.mjs'),
   path: z.string().optional().describe('Page to open after sign-in')
 });
-add('open', 'Open a URL or path, wait until it settles, return the page content and the GraphQL requests it made.', { url: z.string(), tab, new_tab: z.boolean().optional() });
+add('open', 'Open a URL or path, wait until it settles, return the page content and the requests it made.', { url: z.string(), tab, new_tab: z.boolean().optional() });
 add('snapshot', 'Read the page in compact form: controls with refs, tables as rows.', { tab, root: target.optional(), max_chars: z.number().int().optional(), max_rows: z.number().int().optional() }, READ);
 add('act', 'Run a list of real user actions, waiting after each and stopping at the first failure. Add read steps to get the text or table rows of a target at that moment, and wait steps for something slow, instead of a separate evaluate. Returns what changed on the page (+ added, - removed), toasts, requests and errors.', {
   tab,

@@ -266,6 +266,22 @@ test('the tools say what they do, and the side panel closes and opens', async ()
   await ui('hide()');
 });
 
+test('a pinned tool keeps its icon in the bar and works from there', async () => {
+  await ui('showTools()');
+  await ui(`document.querySelector('#drop .pin[aria-label="Pin Side panel to the bar"]').click()`);
+  await until('its icon', () => ui(`!!document.querySelector('#pins [data-tool=side]') && !document.getElementById('pins').hidden`));
+  await ui('hide()');
+  const before = (await state()).side;
+  await ui(`document.querySelector('#pins [data-tool=side]').click()`);
+  await until('switched', async () => (await state()).side === !before && (await ui(`document.querySelector('#pins [data-tool=side]').getAttribute('aria-pressed')`)) === String(!before));
+  await ui(`document.querySelector('#pins [data-tool=side]').click()`);
+  await until('and back', async () => (await state()).side === before);
+  await cmd('pinTool', { id: 'nothing', on: true });
+  assert.deepEqual((await state()).pins, ['side']);
+  await cmd('pinTool', { id: 'side', on: false });
+  await until('gone', () => ui(`document.getElementById('pins').hidden`));
+});
+
 test('the tab strip groups tabs by profile, and a group opens where it was left', async () => {
   const { id } = (await state()).profiles.find((p) => p.label === 'Boss');
   await cmd('switchProfile', { id });
@@ -752,7 +768,7 @@ for (const lang of ['en', 'vi']) test(`no label is cut off or spills out of its 
     return bad;
   }; 0`);
   const found = [];
-  for (const [width, spacing] of [[900, 0], [1180, 0], [1200, 0], [1440, 0], [1920, 0], [900, 0.5], [1181, 0.5], [1440, 0.5]]) {
+  for (const [width, spacing] of [[900, 0], [1180, 0], [1200, 0], [1300, 0], [1440, 0], [1561, 0], [1920, 0], [900, 0.5], [1181, 0.5], [1440, 0.5]]) {
     await ui(`{ const wide = new CSSStyleSheet(); wide.replaceSync('body, button, .pill { letter-spacing: ${spacing}px !important }'); document.adoptedStyleSheets = [wide]; } 0`);
     if (spacing) assert.equal(await ui(`getComputedStyle(document.querySelector('#panes button')).letterSpacing`), `${spacing}px`);
     await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -760,6 +776,7 @@ for (const lang of ['en', 'vi']) test(`no label is cut off or spills out of its 
     found.push(...(await ui(`(() => {
       const keep = state; const was = pane; const out = [];
       const own = keep.profiles.find((x) => x.id === keep.tabs.find((t) => t.id === keep.active).profile) ?? keep.profiles[0];
+      keep.pins = ['grid', 'people', 'light', 'ads', 'pip', 'side', 'theme', 'devtools'];
       const p = (extra) => ({ id: 900, tab: 1, state: 'draft', note: '', url: 'http://localhost/', element: '<span>', text: 'Address 1:', shot: '/tmp/a.png', ...extra });
       const steps = [{ do: 'click', target: { role: 'button', name: 'Save' } }];
       const picks = [p({}), p({ id: 901, state: 'sent', note: 'Move it' }), p({ id: 902, state: 'received' }), p({ id: 903, kind: 'steps', steps }), p({ id: 904, kind: 'steps', steps, state: 'sent' }), p({ id: 905, kind: 'sketch', state: 'sent' })];

@@ -59,7 +59,7 @@ It has no extensions and plays no Netflix. See [what it does not do](#what-it-do
 ## For everyday browsing
 
 - **English and Vietnamese**, following the language of your computer. Change it in **Settings > General > Language**.
-- **Tools** in the bar lists the grid, ad blocking, picture in picture, the side panel and more, each with a line that says what it does.
+- **Tools** in the bar lists the grid, ad blocking, picture in picture, the side panel and more, each with a line that says what it does. Pin the ones you use and their icons stay in the bar.
 - **Block ads** is a switch in Tools. It covers YouTube too, with the open source Ghostery engine and public filter lists. Your dev hosts are left alone.
 - **Saved passwords** are encrypted with the system keychain, filled after your first click or key press on the page, and imported from a CSV file of another browser. Agents never get them.
 - **Dangerous sites** on public phishing and malware lists are stopped before they load.

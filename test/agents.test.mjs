@@ -272,7 +272,7 @@ test('a missing element names the closest ones, and REST requests are found by a
   const miss = async (target) => (await a.call('act', { steps: [{ do: 'click', target }], timeout: 600 })).text;
   assert.match(await miss({ role: 'button', name: 'Delete it' }), /element not found\. Closest on the page: \[e\d+\] button \\*"Delete/);
   assert.doesNotMatch(await miss({ text: 'zzqqxx' }), /Closest/);
-  await a.call('act', { steps: [{ do: 'click', target: '#rest' }] });
+  assert.match((await a.call('act', { steps: [{ do: 'click', target: '#rest' }] })).text, /"requests":\["GET \/api\/items 200"/);
   assert.match((await a.call('requests', { operation: '/api/items' })).text, /GET http[^"]*\/api\/items/);
   assert.doesNotMatch((await a.call('requests', { operation: '/api/nothing' })).text, /\/api\/items/);
 });
