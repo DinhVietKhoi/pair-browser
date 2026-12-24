@@ -1523,7 +1523,7 @@ const tools = {
     check(full);
     const tab = !current || fresh ? agentTab(client, { partition: current?.partition ?? `agent-${client.id}`, label: current?.label ?? 'not signed in' }) : current;
     const r = await tab.open(full);
-    return { ...(await view(tab, r)), requests: tab.listRequests({ since: r.mark }).map((x) => `${x.op} ${x.status}`), mark: r.mark };
+    return { ...(await view(tab, r)), requests: tab.happened(r.mark), mark: r.mark };
   },
   async snapshot(client, { tab, root, max_chars: maxChars, max_rows: maxRows }) {
     const t = readable(client, tab);

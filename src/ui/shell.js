@@ -1071,6 +1071,16 @@ function drawPanes() {
   $('pane').scrollTop = changedPane ? 0 : top;
 }
 
+const TIGHT = ['tight-1', 'tight-2', 'tight-3', 'tight-4', 'tight-5'];
+function fitBar() {
+  const bar = document.querySelector('.bar');
+  document.body.classList.remove(...TIGHT);
+  for (const level of TIGHT) {
+    if (bar.scrollWidth <= bar.clientWidth) return;
+    document.body.classList.add(level);
+  }
+}
+
 function draw() {
   if (!state) return;
   const tab = state.tabs.find((t) => t.id === state.active);
@@ -1086,6 +1096,7 @@ function draw() {
   shown = state.active;
   drawPanes();
   drawGrid();
+  fitBar();
   drawOffer();
   if (fresh) $('pane').querySelector('textarea')?.focus();
 }
@@ -1180,4 +1191,5 @@ const submit = (e) => {
 $('address').addEventListener('submit', submit);
 $('ask').addEventListener('submit', submit);
 new ResizeObserver(sendArea).observe($('stage'));
+new ResizeObserver(fitBar).observe(document.querySelector('.bar'));
 cmd('ready');
