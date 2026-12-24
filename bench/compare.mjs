@@ -58,8 +58,12 @@ const uid = (text, re) => {
   if (!line) throw new Error(`nothing matches ${re} in\n${text.slice(0, 1500)}`);
   return /uid=(\S+)/.exec(line)[1];
 };
-async function withChrome({ call }, { as, background }) {
-  await call('new_page', { url: `${base}/?as=${as}`, isolatedContext: as, ...(background && { background }) });
+async function withChrome({ call: raw }, { as, background }) {
+  let pageId;
+  const call = (name, a = {}) => raw(name, { ...a, ...(pageId && { pageId }) });
+  const opened = await call('new_page', { url: `${base}/?as=${as}`, isolatedContext: as, ...(background && { background }) });
+  pageId = +(opened.split('\n').find((l) => l.includes(`?as=${as}`)) ?? '').match(/^\s*-?\s*(\d+)/)?.[1];
+  if (!pageId) throw new Error(`no page id in ${opened.slice(0, 800)}`);
   let s = await call('take_snapshot');
   s = await call('click', { uid: uid(s, /tab "Invoices"/), includeSnapshot: true });
   if (!/593099/.test(s)) s = await call('take_snapshot');
