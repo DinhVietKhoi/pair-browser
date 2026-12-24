@@ -213,7 +213,7 @@ React 19 no longer stores source positions on elements, but in development it ke
 npm test
 ```
 
-The tests start the app without a window and drive it through the MCP server.
+The tests start the app without a window and drive it through the MCP server. On a Mac, `test/window.test.mjs` also checks pictures of a real window that stays off the screen.
 
 ## License
 

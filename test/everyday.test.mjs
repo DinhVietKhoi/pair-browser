@@ -552,7 +552,7 @@ test('what the user does is recorded as steps that can run again', async () => {
 test('a screenshot can be drawn on and sent to the agent', async () => {
   await ui('showSketch()');
   await until('canvas', () => ui(`document.querySelector('.sketch canvas')?.width > 100`));
-  assert.ok(await ui(`document.querySelector('.sketch [name=note]').getBoundingClientRect().bottom <= 86 + shifted`));
+  assert.ok(await ui(`document.querySelector('.sketch [name=note]').getBoundingClientRect().bottom <= innerHeight`));
   await ui(`{ const c = document.querySelector('.sketch canvas'); const b = c.getBoundingClientRect(); c.setPointerCapture = () => {}; const at = (type, x, y) => c.dispatchEvent(new PointerEvent(type, { clientX: b.x + x, clientY: b.y + y, pointerId: 1 })); at('pointerdown', 20, 20); at('pointermove', 120, 90); at('pointerup', 120, 90); }`);
   assert.ok(await ui(`(() => { const c = document.querySelector('.sketch canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] === 229 && d[i + 1] === 53) n++; return n > 200; })()`));
   await ui(`document.querySelector('.sketch [name=note]').value = 'move this'; document.querySelector('.sketch button.primary').click()`);

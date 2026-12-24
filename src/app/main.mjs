@@ -73,6 +73,7 @@ let grid = null;
 let gridBy = 'tabs';
 let cells = {};
 let shift = 0;
+let floating = false;
 let offer = null;
 const READER = readFileSync(new URL('./reader.js', import.meta.url), 'utf8');
 const JSON_VIEW = readFileSync(new URL('./json-view.js', import.meta.url), 'utf8');
@@ -434,6 +435,7 @@ function activate(id) {
   active = id;
   if (grid && !grid.includes(id)) swapIn(tab);
   if (!grid) win.contentView.addChildView(tab.view);
+  if (floating) win.contentView.addChildView(chrome);
   arrange();
   push();
 }
@@ -441,6 +443,7 @@ function activate(id) {
 const blank = (tab) => tab.wc.isDestroyed() || /^(about:blank)?$/.test(tab.wc.getURL());
 const place1 = (tab) => {
   const cell = grid && !isWatched(tab) ? cells[tab.id] : null;
+  if (!cell && grid?.includes(tab.id) && !isWatched(tab)) return Promise.resolve();
   const box = cell ?? area;
   return tab.layout(box && { ...box, y: box.y + shift }, cell ? 1280 : null);
 };
@@ -454,6 +457,7 @@ const anyTab = (id) => tabs.get(id) ?? asleep.get(id);
 const latest = (list) => list.reduce((best, t) => (!best || (t.seen ?? 0) > (best.seen ?? 0) ? t : best), null);
 
 function swapIn(tab) {
+  if (gridBy === 'tabs' && blank(tab) && !isWatched(tab) && grid.length < 9) return setGrid([...grid, tab.id]);
   if (gridBy !== 'profiles' || tab.owner || tab.temporary) return setGrid(null);
   const old = grid.find((id) => anyTab(id) && samePerson(anyTab(id), tab));
   if (old) cells[tab.id] = cells[old];
@@ -766,7 +770,7 @@ const commands = {
     const p = allProfiles().find((x) => (profile ? x.id === profile : x.partition === here?.partition)) ?? startProfile();
     const tab = newTab({ partition: p.partition, label: p.label, isPrivate: p.isPrivate });
     if (p.url && profile) tab.open(p.url).catch((e) => tab.addError('app', e.message));
-    else focusAddress();
+    else focusAddress(grid ? 'cell' : null);
   },
   pin: ({ id = active } = {}) => {
     const t = tabs.get(id) ?? asleep.get(id);
@@ -974,6 +978,12 @@ const commands = {
     if (next === shift) return;
     shift = next;
     arrange();
+  },
+  float: ({ on }) => {
+    if (floating === !!on) return;
+    floating = !!on;
+    if (floating) win.contentView.addChildView(chrome);
+    else win.contentView.addChildView(chrome, 0);
   },
   activate: ({ id }) => activate(id),
   close: ({ id }) => closeTab(id),
@@ -1543,17 +1553,28 @@ app.whenReady().then(() => {
   nativeTheme.themeSource = settings.get().theme ?? 'system';
   if (settings.get().downloads && existsSync(settings.get().downloads)) useDownloads(settings.get().downloads);
   connect = installMcp();
-  const hidden = process.env.PAIR_HIDDEN === '1';
+  const away = process.env.PAIR_HIDDEN === 'away';
+  const hidden = process.env.PAIR_HIDDEN === '1' || away;
   win = new BaseWindow({ width: 1680, height: 1000, minWidth: 900, minHeight: 600, title: 'Pair Browser', icon: join(ROOT, 'assets', 'icon.png'), show: !hidden, ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } } : { titleBarStyle: 'hidden', titleBarOverlay: true, autoHideMenuBar: true }) });
   const paintTitleBar = () => win.setTitleBarOverlay({ color: nativeTheme.shouldUseDarkColors ? '#12101c' : '#e9e7f3', symbolColor: nativeTheme.shouldUseDarkColors ? '#efecfb' : '#1c1830', height: 40 });
   if (!MAC) {
     paintTitleBar();
     nativeTheme.on('updated', paintTitleBar);
   }
+  if (away) {
+    const { bounds } = screen.getPrimaryDisplay();
+    win.setPosition(bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
+    win.setIgnoreMouseEvents(true);
+    win.showInactive();
+  }
+  const paintBack = () => win.contentView.setBackgroundColor(nativeTheme.shouldUseDarkColors ? '#12101c' : '#e9e7f3');
+  paintBack();
+  nativeTheme.on('updated', paintBack);
   if (hidden && !MAC) win.showInactive();
   if (hidden) app.dock?.hide();
   else app.dock?.setIcon(fileURLToPath(new URL('../../assets/icon.png', import.meta.url)));
   chrome = new WebContentsView({ webPreferences: { preload: join(UI, 'preload.cjs'), sandbox: true, contextIsolation: true } });
+  chrome.setBackgroundColor('#00000000');
   win.contentView.addChildView(chrome);
   const fit = () => {
     const [width, height] = win.getContentSize();

@@ -59,6 +59,10 @@ export class Tab extends EventEmitter {
     this.wc = this.view.webContents;
     this.ready = this.attach();
     for (const e of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) this.wc.on(e, () => this.emit('change'));
+    this.wc.on('did-navigate', () => {
+      this.placed = null;
+      if (this.area) this.layout(this.area, this.fit).catch(() => {});
+    });
     this.wc.on('render-process-gone', (_e, d) => this.addError('crash', `page crashed: ${d.reason}`));
   }
 
@@ -587,9 +591,21 @@ export class Tab extends EventEmitter {
     await this.layout(this.area);
   }
 
-  async layout(area, fit = null) {
+  layout(area, fit = null) {
     this.area = area;
+    this.fit = fit;
+    if (!this.placing && area && !(fit && area.width < fit)) this.view.setBounds(area);
+    this.placing = (this.placing ?? this.ready.catch(() => {})).then(() => this.place());
+    return this.placing;
+  }
+
+  async place() {
+    if (this.closed || this.wc.isDestroyed()) return;
+    const { area, fit } = this;
     const viewport = this.viewport ?? (fit && area && area.width < fit ? { width: fit } : null);
+    const key = JSON.stringify([area, viewport]);
+    if (key === this.placed) return;
+    this.placed = key;
     if (!viewport) {
       if (area) this.view.setBounds(area);
       await this.cdp('Emulation.clearDeviceMetricsOverride').catch(() => {});

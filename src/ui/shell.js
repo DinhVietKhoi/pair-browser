@@ -33,7 +33,7 @@ function render(el, key, build) {
   const k = JSON.stringify(key);
   if (once.get(el) === k) return;
   once.set(el, k);
-  el.replaceChildren(...build());
+  el.replaceChildren(...build().filter(Boolean));
 }
 
 let dragging = null;
@@ -112,11 +112,12 @@ function drawTab(t) {
 
 function drawTabs() {
   if (dragging) return;
-  render($('tabs'), [state.active, state.grid, [...folded], new Set(state.tabs.filter((t) => !t.agent).map((t) => t.label)).size > 1, state.tabs.map((t) => [t.id, t.title, t.url, t.agent, t.loading, t.label, t.asleep, t.icon, t.sound, t.color, t.pinned, t.errors > 0])], () => {
+  const people = !!state.grid && state.gridBy === 'profiles';
+  render($('tabs'), [people, state.active, state.grid, [...folded], new Set(state.tabs.filter((t) => !t.agent).map((t) => t.label)).size > 1, state.tabs.map((t) => [t.id, t.title, t.url, t.agent, t.loading, t.label, t.asleep, t.icon, t.sound, t.color, t.pinned, t.errors > 0])], () => {
     const groups = Map.groupBy(state.tabs.filter((t) => t.agent), (t) => t.group);
     return [
-      ...state.tabs.filter((t) => !t.agent).map(drawTab),
-      h('button', { class: 'add', 'aria-label': 'New tab', title: window.pair.mac ? '⌘T' : 'Ctrl+T', onclick: () => cmd('new', {}) }, '+'),
+      ...state.tabs.filter((t) => !t.agent && !(people && t.profile)).map(drawTab),
+      !people && h('button', { class: 'add', 'aria-label': 'New tab', title: window.pair.mac ? '⌘T' : 'Ctrl+T', onclick: () => cmd('new', {}) }, '+'),
       ...[...groups].map(([g, list]) => {
         const shut = isFolded(g, list.length);
         const bad = list.filter((t) => t.errors).length;
@@ -130,6 +131,16 @@ function drawTabs() {
 }
 
 const thumbs = new Map();
+let freshen = false;
+const fresh = (t) =>
+  h('form', { class: 'fresh', onsubmit: (e) => {
+    e.preventDefault();
+    const url = e.currentTarget.querySelector('input').value.trim();
+    if (url) cmd('activate', { id: t.id }).then(() => cmd('go', { url }));
+  } },
+    h('input', { 'aria-label': `Search or open as ${t.label}`, placeholder: `Search or open an address as ${t.label}`, spellcheck: 'false', autocomplete: 'off', onfocus: () => state.active !== t.id && cmd('activate', { id: t.id }) }),
+    h('div', { class: 'often' }, [...new Map([...state.bookmarks, ...state.recent].map((p) => [p.url, p])).values()].slice(0, 6).map((p) => h('button', { type: 'button', title: p.url, onclick: () => cmd('activate', { id: t.id }).then(() => cmd('go', { url: p.url })) }, face(p), h('span', {}, p.title || hostOf(p.url))))));
+
 function drawGrid() {
   $('grid').hidden = !state.grid;
   $('gridder').setAttribute('aria-pressed', String(!!state.grid));
@@ -137,6 +148,7 @@ function drawGrid() {
   for (const b of $('gridby').children) b.setAttribute('aria-pressed', String(b.dataset.by === state.gridBy));
   if (!state.grid) return thumbs.clear();
   const n = state.grid.length;
+  const typing = document.activeElement?.closest?.('.fresh') && { id: document.activeElement.closest('.cell').dataset.id, value: document.activeElement.value, at: document.activeElement.selectionStart };
   const list = state.grid.map((id) => state.tabs.find((t) => t.id === id)).filter(Boolean);
   const sized = n > 1 && n < 5 && list.every((t) => t.size);
   $('grid').style.gridTemplateColumns = sized ? list.map((t) => `minmax(0, ${Math.max(t.size, 480)}fr)`).join(' ') : `repeat(${n <= 1 ? 1 : n === 3 ? 3 : n <= 4 ? 2 : 3}, minmax(0, 1fr))`;
@@ -157,10 +169,19 @@ function drawGrid() {
         people && t.profile ? strip(t) : h('header', {}, h('i', {}), h('b', { title: t.url }, t.title || 'New tab'), h('span', { class: t.size ? 'dim size' : 'dim' }, t.size ? `${t.size} px` : t.agent ? `${t.agent}, ${t.label}` : t.label), t.errors > 0 && h('span', { class: 'pill bad' }, `${t.errors} ${t.errors === 1 ? 'error' : 'errors'}`),
           h('button', { class: 'quiet push', onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, 'Open'),
           h('button', { class: 'shut', 'aria-label': 'Remove from grid', title: 'Remove from grid', onclick: () => cmd('gridToggle', { id: t.id }) }, '×')),
-        h('div', { class: 'view' }, t.failed ? h('p', { class: 'dim' }, 'This page did not load.') : !t.url ? h('button', { class: 'empty', onclick: () => cmd('activate', { id: t.id }).then(() => $('url').focus()) }, `Open a page as ${t.label}`) : t.live ? h('img', { alt: `Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
+        h('div', { class: `view${t.url && !t.failed && !t.live && !t.asleep ? ' page' : ''}` }, t.failed ? h('p', { class: 'dim' }, 'This page did not load.') : !t.url ? fresh(t) : t.live ? h('img', { alt: `Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
       if (t.color) el.style.setProperty('--tint', t.color);
       return el;
     }));
+  const box = (id) => document.querySelector(`.cell[data-id="${id}"] .fresh input`);
+  if (freshen && box(state.active)) {
+    freshen = false;
+    box(state.active).focus();
+  } else if (typing && box(typing.id) && document.activeElement !== box(typing.id)) {
+    box(typing.id).value = typing.value ?? '';
+    box(typing.id).focus();
+    box(typing.id).setSelectionRange(typing.at, typing.at);
+  }
   for (const el of document.querySelectorAll('.mate.on')) el.parentElement.scrollLeft = el.offsetLeft - el.parentElement.offsetLeft - 40;
   sendArea();
 }
@@ -178,6 +199,16 @@ function sendArea() {
 }
 
 let shifted = 0;
+let floating = false;
+const painted = () => Promise.race([new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))), new Promise((r) => setTimeout(r, 80))]);
+function float(on) {
+  if (on === floating) return;
+  floating = on;
+  if (on) {
+    document.body.classList.add('float');
+    painted().then(() => floating && cmd('float', { on: true }));
+  } else cmd('float', { on: false }).then(() => floating || document.body.classList.remove('float'));
+}
 let mode = null;
 let items = [];
 let at = 0;
@@ -188,7 +219,14 @@ function show(next, ...content) {
   $('drop').replaceChildren(...content);
   $('drop').className = next ?? '';
   $('url').setAttribute('aria-expanded', String(next === 'list'));
-  shifted = next ? $('drop').offsetHeight : 0;
+  const inline = next === 'offer';
+  const dialog = /^(panel|sketch)/.test(next ?? '') && !/menu|people/.test(next);
+  $('veil').hidden = !next || inline;
+  $('veil').className = dialog ? 'dim' : '';
+  $('drop').setAttribute('role', dialog || next === 'panel people' ? 'dialog' : 'group');
+  $('drop').style.left = next === 'panel people' ? `${Math.max(10, Math.min($('profile').getBoundingClientRect().left, innerWidth - $('drop').offsetWidth - 10))}px` : '';
+  float(!!next && !inline);
+  shifted = inline ? $('drop').offsetHeight : 0;
   $('grid').style.transform = shifted ? `translateY(${shifted}px)` : '';
   cmd('drop', { height: shifted });
 }
@@ -338,7 +376,7 @@ function showProfiles(fresh = true) {
     tab?.url && !tab.agent && p.id !== state.profile && h('button', { class: 'quiet', title: `Open ${hostOf(tab.url)} as ${p.label}`, onclick: () => { hide(); cmd('openAs', { profile: p.id }); } }, 'Open this page'),
     h('button', { class: 'quiet', onclick: () => { hide(); cmd('googleAccount', { id: p.id }); } }, p.account ? 'Account' : 'Sign in'),
     h('button', { class: 'quiet', 'aria-label': `Edit ${p.label}`, onclick: () => editProfile(p) }, 'Edit'));
-  show('panel', panel('Profiles',
+  show('panel people', panel('Profiles',
     h('p', { class: 'dim' }, 'Each profile keeps its own sign-ins, so you can be several people on one site at once.'),
     h('div', { class: 'lines' }, state.profiles.map(row)),
     h('div', { class: 'row' },
@@ -351,7 +389,7 @@ function editProfile(p) {
   const free = state.colors.find((c) => !state.profiles.some((x) => x.color === c)) ?? state.colors[0];
   const chosen = p?.color ?? (p ? null : free);
   const back = () => setTimeout(showProfiles, 200);
-  show('panel', panel(p ? `Edit ${p.label}` : 'Add a profile',
+  show('panel people', panel(p ? `Edit ${p.label}` : 'Add a profile',
     h('form', { class: 'sheet', onsubmit: async (e) => {
       e.preventDefault();
       const form = e.currentTarget;
@@ -647,6 +685,7 @@ async function showSettings(open = section) {
       row('Search with', 'Used by the address bar and the start page.', choice('Search with', s.engine, state.engines.map((e) => [e.id, e.name]), (id) => cmd('engine', { id }))),
       row('Default browser', s.isDefault ? 'Links from other apps open here.' : 'Open links from other apps here.', s.isDefault ? h('span', { class: 'pill good' }, 'In use') : s.canBeDefault && button('Make default', () => cmd('makeDefault').then(() => setTimeout(() => mode === 'panel settings' && showSettings(), 1500)))),
       h('div', { class: 'option' }, h('div', {}, h('b', {}, 'Downloads folder'), folder), button('Change', () => cmd('downloadsTo').then((path) => (folder.textContent = path)))),
+      row('Sync bookmarks', 'Keeps bookmarks, tab sets and profile names the same on all your computers.', button('Set up', () => showSync())),
       found.length > 0 && row('Bring bookmarks from', 'Copies them. The other browser is not changed.', h('div', { class: 'row' }, found.map((name) => button(name, () => cmd('importBookmarks', { name })))))
     ],
     Tabs: [
@@ -749,6 +788,7 @@ function drawBar(tab) {
   if ($('here')) render($('here'), state.sessions, sessionList);
   $('failed').hidden = !state.failed || !!state.grid;
   $('start').hidden ||= !!state.grid;
+  $('stage').classList.toggle('paged', !!state.grid || ($('start').hidden && $('failed').hidden));
   const p = state.profiles.find((x) => x.id === state.profile);
   $('profile').hidden = !!tab?.agent;
   $('profile').lastElementChild.textContent = state.profile === 'temporary' ? 'Private' : (p?.label ?? tab?.label ?? 'Default');
@@ -1001,13 +1041,15 @@ for (const el of [$('url'), $('query')]) {
 }
 window.addEventListener('blur', () => input().blur());
 window.pair.onFocusUrl((text) => {
+  if (text === 'cell') return void (freshen = true);
   if (!text && !$('start').hidden) return $('query').focus();
   if (text) $('url').value = text;
   $('url').focus();
   if (text) suggestFor(text);
   else $('url').select();
 });
-$('profile').addEventListener('click', () => (mode === 'panel' ? hide() : showProfiles()));
+$('profile').addEventListener('click', () => (mode === 'panel people' ? hide() : showProfiles()));
+$('veil').addEventListener('pointerdown', () => hide());
 $('branches').addEventListener('click', () => cmd('allowFolders'));
 $('anyway').addEventListener('click', () => cmd('openAnyway'));
 window.pair.on('panel', (name) => ({ sketch: showSketch, history: showHistory, downloads: showDownloads, sync: showSync, settings: showSettings })[name]?.());
