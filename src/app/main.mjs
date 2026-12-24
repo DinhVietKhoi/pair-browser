@@ -56,17 +56,14 @@ const servers = new Map();
 let seq = 0;
 const newState = (partition = null) => ({ partition, win: null, chrome: null, active: null, person: partition, full: null, grid: null, gridBy: 'tabs', gridAll: [], gridAt: 0, cells: {}, area: { x: 0, y: 84, width: 1320, height: 916 }, shift: 0, floating: false, timer: null, thumbs: null, picturing: false });
 const main = newState();
-const windows = new Map();
-const everyWindow = () => [main, ...windows.values()];
+const everyWindow = () => [main];
 const current = new AsyncLocalStorage();
 const here = () => current.getStore() ?? main;
 const within = (w, fn, ...args) => current.run(w, fn, ...args);
 const W = new Proxy(main, { get: (_t, k) => here()[k], set: (_t, k, v) => ((here()[k] = v), true) });
-const homeOf = (t) => (t.owner || t.temporary ? main : windows.get(t.partition) ?? main);
+const homeOf = () => main;
 const isHome = (t) => homeOf(t) === here();
 const atHome = (t, fn) => (...args) => within(homeOf(t), fn, ...args);
-let lastUsed = main;
-let split = [];
 let quitting = false;
 const ads = createAdblock({ isExempt: agentMayOpen });
 const asleep = new Map();
@@ -166,7 +163,7 @@ const hostOf = (url) => {
 };
 const notify = (text, path = null) => {
   if (path) saved = path;
-  (current.getStore() ?? lastUsed).chrome?.webContents.send('notice', { text, path: !!path });
+  (current.getStore() ?? main).chrome?.webContents.send('notice', { text, path: !!path });
 };
 const UNSAVED = `(() => {
   const changed = navigator.userActivation?.hasBeenActive !== false && [...document.querySelectorAll('input, textarea, select')].some((el) => el.type !== 'hidden' && (el.matches('[type=checkbox], [type=radio]') ? el.checked !== el.defaultChecked : el.matches('select') ? false : el.value !== el.defaultValue && el.type !== 'range'));
@@ -257,7 +254,6 @@ function saveSession() {
   lastSession.set({ tabs: list.map((t) => ({ title: withoutSecrets(t.title ?? t.wc.getTitle()), url: withoutSecrets(t.url ?? t.wc.getURL()), partition: t.partition, label: t.label, isPrivate: t.isPrivate ?? t.private, pinned: !!t.pinned, ...(t.keep && { keep: true }) })), active: list.findIndex((t) => t.id === main.active) });
 }
 
-const profileHere = () => (here() === main && windows.has(startProfile().partition) ? allProfiles().find((p) => !windows.has(p.partition)) : startProfile());
 function startTab() {
   const { partition, label, isPrivate } = startProfile();
   return newTab({ partition, label, isPrivate });
@@ -270,15 +266,12 @@ function restoreSession() {
     asleep.set(id, { ...t, id });
   }
   const mine = [...asleep.values()][at];
-  for (const partition of settings.get().windows ?? []) if ([...asleep.values()].some((t) => t.partition === partition)) openProfileWindow(partition);
-  rememberWindows();
   const id = mine && isHome(mine) ? mine.id : [...asleep.values()].filter(isHome).at(-1)?.id;
   if (id) wake(id);
   else {
-    const { partition, label, isPrivate } = profileHere();
+    const { partition, label, isPrivate } = startProfile();
     newTab({ partition, label, isPrivate });
   }
-  if (windows.size) raise(main);
   for (const t of [...asleep.values()]) if (keeps(t)) wake(t.id, true);
 }
 
@@ -527,12 +520,6 @@ function swapIn(tab) {
 }
 
 function profileGrid() {
-  if (here() !== main) {
-    gather();
-    raise(main);
-    return within(main, profileGrid);
-  }
-  gather();
   const list = ordered().filter((t) => !t.owner && !t.temporary);
   const rows = allProfiles().map((p) => ({ p, mine: list.filter((t) => t.partition === p.partition) }));
   const few = rows.filter((r) => r.mine.length).length < 2;
@@ -548,7 +535,6 @@ function profileGrid() {
 function setGrid(ids, by = W.gridBy) {
   W.gridAll = ids?.filter((id) => anyTab(id) && isHome(anyTab(id))) ?? [];
   const was = W.grid;
-  const together = was && W.gridBy === 'profiles';
   const index = W.gridAll.indexOf(W.active);
   W.gridAt = index >= 0 ? Math.floor(index / PER_PAGE) : Math.min(W.gridAt, Math.max(0, Math.ceil(W.gridAll.length / PER_PAGE) - 1));
   W.grid = W.gridAll.length ? W.gridAll.slice(W.gridAt * PER_PAGE, (W.gridAt + 1) * PER_PAGE) : null;
@@ -562,7 +548,6 @@ function setGrid(ids, by = W.gridBy) {
   clearInterval(W.thumbs);
   if (W.grid) W.thumbs = setInterval(sendThumbs, ISOLATED ? 500 : 1200);
   push();
-  if (together && W.gridBy !== 'profiles') setImmediate(spread);
 }
 async function picture(t) {
   const shrunk = !MAC && !isTest(t) && W.cells[t.id]?.width < 1280;
@@ -625,7 +610,6 @@ function closeTab(id, sleeping = false) {
     stills.delete(id);
     if (w.gridAll.includes(id)) within(w, () => setGrid(W.gridAll));
     saveSession();
-    leaveIfEmpty(w);
     return push();
   }
   const tab = tabs.get(id);
@@ -654,93 +638,7 @@ function closeTab(id, sleeping = false) {
     if (next) activate(next.id);
   }
   if (!sleeping && !tab.owner) saveSession();
-  leaveIfEmpty(here());
   push();
-}
-
-const leaveIfEmpty = (w) => {
-  if (w === main || quitting) return;
-  setImmediate(() => !w.win.isDestroyed() && windows.get(w.partition) === w && !ordered().some((t) => homeOf(t) === w) && w.win.close());
-};
-const hasOwnWindow = (partition) => windows.has(partition);
-const canSplit = (partition) => !ISOLATED && !hasOwnWindow(partition) && allProfiles().some((p) => p.partition !== partition && !hasOwnWindow(p.partition));
-const rememberWindows = () => settings.set({ ...settings.get(), windows: [...new Set([...windows.keys(), ...split])] });
-
-function openProfileWindow(partition, show = true) {
-  const p = profileOf(partition);
-  if (hasOwnWindow(partition)) return show && raise(windows.get(partition));
-  if (!p || !canSplit(partition)) return;
-  const mine = ordered().filter((t) => !t.owner && !t.temporary && t.partition === partition);
-  if (main.full && mine.includes(main.full)) return;
-  within(main, () => {
-    if (W.grid && W.gridBy !== 'profiles') setGrid(null);
-    if (mine.some((t) => t.id === W.active)) {
-      const other = latest(ordered().filter((t) => !t.owner && !t.temporary && t.partition !== partition && !hasOwnWindow(t.partition)));
-      if (other) activate(other.id);
-      else {
-        const q = allProfiles().find((x) => x.partition !== partition && !hasOwnWindow(x.partition));
-        newTab({ partition: q.partition, label: q.label, isPrivate: q.isPrivate });
-      }
-    }
-  });
-  const w = newState(partition);
-  windows.set(partition, w);
-  within(main, () => W.grid && setGrid(W.gridAll));
-  within(w, () => {
-    openShell(p.label, show);
-    for (const t of mine) {
-      if (!tabs.has(t.id)) continue;
-      main.win.contentView.removeChildView(t.view);
-      W.win.contentView.addChildView(t.view, 1);
-    }
-    const next = latest(mine);
-    if (next) activate(next.id);
-    else newTab({ partition, label: p.label, isPrivate: p.isPrivate });
-  });
-  if (show) raise(w);
-  rememberWindows();
-  saveSession();
-  push();
-}
-
-function bringHome(w) {
-  if (windows.get(w.partition) !== w) return;
-  within(w, () => {
-    if (W.full) {
-      W.full.wc.executeJavaScript('document.exitFullscreen?.()').catch(() => {});
-      W.full = null;
-    }
-    setGrid(null);
-  });
-  clearTimeout(w.timer);
-  windows.delete(w.partition);
-  for (const t of [...tabs.values()]) {
-    if (t.owner || t.temporary || t.partition !== w.partition) continue;
-    w.win.contentView.removeChildView(t.view);
-    main.win.contentView.addChildView(t.view, 1);
-    if (blank(t)) within(main, closeTab, t.id, true);
-  }
-  if (lastUsed === w) lastUsed = main;
-  within(main, arrange);
-  push();
-}
-
-function gather() {
-  if (!windows.size) return;
-  split = [...windows.keys()];
-  for (const w of [...windows.values()]) {
-    bringHome(w);
-    w.win.destroy();
-  }
-}
-
-function spread() {
-  const list = split;
-  split = [];
-  for (const partition of list) openProfileWindow(partition);
-  if (!list.length) return;
-  rememberWindows();
-  raise(main);
 }
 
 const openPanel = (name) => {
@@ -909,7 +807,7 @@ function pushHere() {
         progress,
         canLoadTests: !!config.progress && !readsFolders(),
         local,
-        profiles: allProfiles().map(({ id, label, color, isPrivate, fixed, partition }) => ({ id, label, color, isPrivate, fixed, window: hasOwnWindow(partition), canSplit: canSplit(partition), start: id === startProfile().id, tabs: ordered().filter((t) => !t.owner && !t.temporary && t.partition === partition).length, account: accountOf(partition) })),
+        profiles: allProfiles().map(({ id, label, color, isPrivate, fixed, partition }) => ({ id, label, color, isPrivate, fixed, start: id === startProfile().id, tabs: ordered().filter((t) => !t.owner && !t.temporary && t.partition === partition).length, account: accountOf(partition) })),
         colors: COLORS,
         profile: tab && !tab.owner ? (tab.temporary ? 'temporary' : (allProfiles().find((p) => p.partition === tab.partition)?.id ?? null)) : null
       })
@@ -951,7 +849,7 @@ const commands = {
     refreshServers();
   },
   new: ({ profile } = {}) => {
-    const p = allProfiles().find((x) => (profile ? x.id === profile : x.partition === W.person)) ?? profileHere();
+    const p = allProfiles().find((x) => (profile ? x.id === profile : x.partition === W.person)) ?? startProfile();
     const tab = newTab({ partition: p.partition, label: p.label, isPrivate: p.isPrivate });
     if (p.url && profile) tab.open(p.url).catch((e) => tab.addError('app', e.message));
     else focusAddress(W.grid ? 'cell' : null);
@@ -1039,24 +937,18 @@ const commands = {
     const { partition, isPrivate } = allProfiles().find((x) => x.id === r.id);
     for (const t of tabs.values()) if (!t.owner && t.partition === partition) t.private = !!isPrivate;
     for (const t of asleep.values()) if (t.partition === partition) t.isPrivate = !!isPrivate;
-    windows.get(partition)?.win.setTitle(profileOf(partition).label);
     saveSession();
     push();
     return r;
   },
-  profileWindow: ({ id }) => {
+  showProfile: ({ id }) => {
     const p = allProfiles().find((x) => x.id === id);
-    if (p) openProfileWindow(p.partition);
+    const last = p && latest(ordered().filter((t) => !t.owner && !t.temporary && t.partition === p.partition));
+    if (last) activate(last.id);
   },
-  joinWindow: () => here() !== main && W.win.close(),
   switchProfile: ({ id }) => {
     const p = allProfiles().find((x) => x.id === id);
     if (!p) return;
-    if (hasOwnWindow(p.partition) && windows.get(p.partition) !== here()) return raise(windows.get(p.partition));
-    if (here() !== main) {
-      raise(main);
-      return within(main, commands.switchProfile, { id });
-    }
     const mine = ordered().filter((t) => !t.owner && !t.temporary && t.partition === p.partition);
     if (W.grid && W.gridBy === 'profiles' && mine.length) return activate((mine.find((t) => W.grid.includes(t.id)) ?? latest(mine)).id);
     if (W.grid) setGrid(null);
@@ -1520,7 +1412,7 @@ function writable(client, id) {
 
 function readable(client, id) {
   if (!id) return writable(client);
-  const tab = tabs.get(id === 'active' ? lastUsed.active : id);
+  const tab = tabs.get(id === 'active' ? main.active : id);
   if (!tab) throw new Error(`no tab ${id}`);
   if (tab.private) throw new Error('this tab uses a private profile');
   if (tab.owner && tab.owner !== client.id) throw new Error('this tab belongs to another session');
@@ -1752,7 +1644,7 @@ const tools = {
   async tabs(client) {
     await refreshServers();
     const list = [...tabs.values()].filter((t) => !t.private && (t.owner ? t.owner === client.id : agentMayOpen(t.wc.getURL())));
-    return { active: list.some((t) => t.id === lastUsed.active) ? lastUsed.active : null, tabs: list.map((t) => ({ id: t.id, url: t.wc.getURL(), title: t.wc.getTitle(), account: t.label, access: t.owner ? 'own' : 'read-only', ...(servers.get(t.id) && { server: servers.get(t.id) }) })) };
+    return { active: list.some((t) => t.id === main.active) ? main.active : null, tabs: list.map((t) => ({ id: t.id, url: t.wc.getURL(), title: t.wc.getTitle(), account: t.label, access: t.owner ? 'own' : 'read-only', ...(servers.get(t.id) && { server: servers.get(t.id) }) })) };
   },
   close(client, { tab }) {
     const list = tab ? [writable(client, tab)] : mine(client);
@@ -1761,7 +1653,7 @@ const tools = {
   }
 };
 
-const bringUp = (w = lastUsed) => {
+const bringUp = (w = main) => {
   if (!w.win) return;
   app.dock?.show();
   w.win.show();
@@ -1790,11 +1682,9 @@ process.on('uncaughtException', (e) => {
 });
 
 function openShell(title, show = true) {
-  const from = here() === main ? null : main.win.getBounds();
-  const spot = from && { x: from.x + 40 * windows.size, y: from.y + 40 * windows.size, width: from.width, height: from.height };
   const away = process.env.PAIR_HIDDEN === 'away';
   const hidden = process.env.PAIR_HIDDEN === '1' || away;
-  W.win = new BaseWindow({ width: 1680, height: 1000, ...spot, minWidth: 900, minHeight: 600, title, icon: join(ROOT, 'assets', 'icon.png'), show: show && !hidden && here() === main, ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } } : { titleBarStyle: 'hidden', titleBarOverlay: true, autoHideMenuBar: true }) });
+  W.win = new BaseWindow({ width: 1680, height: 1000, minWidth: 900, minHeight: 600, title, icon: join(ROOT, 'assets', 'icon.png'), show: show && !hidden && here() === main, ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } } : { titleBarStyle: 'hidden', titleBarOverlay: true, autoHideMenuBar: true }) });
   const { win } = here();
   const w = here();
   const paintTitleBar = () => win.setTitleBarOverlay({ color: nativeTheme.shouldUseDarkColors ? '#12101c' : '#e9e7f3', symbolColor: nativeTheme.shouldUseDarkColors ? '#efecfb' : '#1c1830', height: 40 });
@@ -1827,13 +1717,7 @@ function openShell(title, show = true) {
     fit();
     fillWindow();
   }));
-  win.on('focus', () => (lastUsed = w));
-  win.on('close', () => {
-    if (quitting) return;
-    if (w === main) return app.quit();
-    bringHome(w);
-    rememberWindows();
-  });
+  win.on('close', () => quitting || app.quit());
   win.once('closed', () => {
     nativeTheme.off('updated', paintBack);
     nativeTheme.off('updated', paintTitleBar);

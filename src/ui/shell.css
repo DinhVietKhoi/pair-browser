@@ -41,7 +41,7 @@ header button, header form { -webkit-app-region: no-drag; }
 .tab { container-type: inline-size; }
 @container (max-width: 100px) { .tab:not(.on) .shut { display: none; } }
 .tab.on { min-width: 130px; background: light-dark(var(--panel), #3a3453); }
-.add:first-of-type { position: sticky; right: 0; background: var(--shell); }
+#tabs > .add { position: sticky; right: 0; background: var(--shell); }
 .icon:disabled { opacity: .35; cursor: default; background: none; }
 .add { flex: none; height: 30px; padding: 0 9px; color: var(--soft); white-space: nowrap; }
 .add:hover, .icon:hover { background: var(--raised); color: var(--ink); }
@@ -375,3 +375,9 @@ body.float .cell .view.page { background: transparent; }
 .team .chip .cut { max-width: 150px; }
 @media (max-width: 1240px) { body:has(#rec:not([hidden]), #update:not([hidden])) :is(#pick span, #tools span) { display: none; } }
 @media (max-width: 1000px) { body:has(#rec:not([hidden]), #update:not([hidden])) #ungrid { display: none; } }
+.bunch { --tint: var(--soft); display: flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 10px; border-radius: 9px; font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--ink); background: color-mix(in srgb, var(--tint) 16%, var(--shell)); border: 1px solid color-mix(in srgb, var(--tint) 45%, transparent); -webkit-app-region: no-drag; }
+.bunch:hover { background: color-mix(in srgb, var(--tint) 28%, var(--shell)); }
+.bunch.open { background: color-mix(in srgb, var(--tint) 34%, var(--shell)); }
+.bunch .cut { max-width: 120px; }
+.bunch .many { font-weight: 500; color: var(--soft); }
+.bunch.open .many { color: var(--ink); }

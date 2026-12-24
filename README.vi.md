@@ -46,7 +46,7 @@ Nó không cài được extension và không xem được Netflix. Đọc [nh�
 
 ## Cho lập trình web
 
-- **Profile**: mở một trang bằng nhiều tài khoản cùng lúc, mỗi profile giữ đăng nhập riêng. Đặt tên và màu cho từng profile, xem profile đang dùng tài khoản Google nào, chuyển qua lại, và chỉ hiện tab của profile đang dùng. Pair Browser chỉ hỏi Google tên và ảnh tài khoản khi profile đó đã đăng nhập Google.
+- **Profile**: mở một trang bằng nhiều tài khoản cùng lúc, mỗi profile giữ đăng nhập riêng. Đặt tên và màu cho từng profile, xem profile đang dùng tài khoản Google nào, và chuyển qua lại: tab gom nhóm theo profile, nhóm đang dùng thì mở ra. Pair Browser chỉ hỏi Google tên và ảnh tài khoản khi profile đó đã đăng nhập Google.
 - **Lưới**: xem các tab cạnh nhau, mỗi trang 9 tab (⌘⇧G), hoặc một trang ở cỡ desktop, tablet, điện thoại.
 - **Lệnh**: gõ `>` ở thanh địa chỉ để mở trang bằng profile khác, sang environment khác, làm chậm mạng, ngắt mạng, đổi light / dark.
 - **Request** liệt kê request GraphQL và REST kèm dữ liệu gửi đi, nhận về. Bấm một nút là giả được response lỗi, rỗng hoặc chậm, hoặc copy thành cURL.

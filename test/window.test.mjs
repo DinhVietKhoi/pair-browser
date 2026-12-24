@@ -3,9 +3,9 @@ import { after, before, test } from 'node:test';
 import { openWindow, skip, wait, whole } from './open-window.mjs';
 
 const TIMES = +(process.env.PAIR_TIMES ?? 3);
-let wholeScreen, ui, cmd, onWindow, picture, painted, isPage, base, stop;
+let ui, cmd, onWindow, picture, painted, isPage, base, stop;
 before(async () => {
-  if (!skip) ({ ui, cmd, onWindow, picture, painted, isPage, wholeScreen, base, stop } = await openWindow({ port: +(process.env.PAIR_TEST_PORT ?? 9377), profiles: ['a', 'b', 'c'], tabs: [['/one'], ['/two', 'a'], ['/three', 'b'], ['/four', 'c']] }));
+  if (!skip) ({ ui, cmd, onWindow, picture, painted, isPage, base, stop } = await openWindow({ port: +(process.env.PAIR_TEST_PORT ?? 9377), profiles: ['a', 'b', 'c'], tabs: [['/one'], ['/two', 'a'], ['/three', 'b'], ['/four', 'c']] }));
 });
 after(() => stop?.());
 
@@ -68,7 +68,7 @@ test('a new tab opens inside the cell of its profile', { skip }, async () => {
   await picture('dark');
 });
 
-test('a profile gets its own window, and the grid brings them together', { skip }, async () => {
+test('the grid brings the profiles together, and leaving it goes back to one', { skip }, async () => {
   await cmd('setting', { name: 'theme', value: 'light' });
   await ui('hide()');
   await cmd('grid', { by: 'profiles' });
@@ -83,18 +83,13 @@ test('a profile gets its own window, and the grid brings them together', { skip 
   await wait(500);
   await picture('agent-names');
   await ui('hide()');
-  await cmd('profileWindow', { id: 'b' });
-  await wait(2000);
-  assert.ok(await ui("state.tabs.every((t) => t.profile !== 'b') && state.profiles.find((p) => p.id === 'b').window"));
-  wholeScreen('two-windows');
   await cmd('grid', { by: 'profiles' });
   await wait(2000);
   assert.equal(await ui('state.grid.length'), 4);
-  assert.equal(await onWindow('BaseWindow.getAllWindows().length'), 1);
   assert.ok(await ui("$('start').hidden && !$('grid').hidden && document.querySelectorAll('.cell').length === 4"), 'the grid is not covered by the start page');
   await picture('together');
   await cmd('grid');
   await wait(2000);
-  assert.equal(await onWindow('BaseWindow.getAllWindows().length'), 2);
-  wholeScreen('split-again');
+  assert.ok(await ui("state.tabs.length > 0 && state.tabs.every((t) => t.profile === 'a')"));
+  await picture('left-grid');
 });

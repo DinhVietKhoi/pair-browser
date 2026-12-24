@@ -245,33 +245,6 @@ test('profiles are edited, show who is signed in and can keep their tabs apart',
   await cmd('activate', { id: me.id });
 });
 
-test('a profile moves to its own window, joins the grid, splits again and comes home', async () => {
-  const mine = async () => (await targets()).filter((t) => /ui\/index\.html/.test(t.url));
-  const { id } = (await state()).profiles.find((p) => p.label === 'Boss');
-  const [first] = await mine();
-  assert.equal((await mine()).length, 1);
-  await cmd('profileWindow', { id });
-  const second = await until('a second window', async () => (await mine()).find((t) => t.id !== first.id));
-  const there = () => evalIn(second, 'typeof state === "undefined" ? null : JSON.stringify([state.window, state.tabs.map((t) => t.label), state.profile])').then((r) => r && JSON.parse(r));
-  await until('only its tabs there', async () => {
-    const s = await there();
-    return s?.[0] === id && s[1].length > 0 && s[1].every((l) => l === 'Boss') && s[2] === id;
-  });
-  assert.ok((await state()).tabs.every((t) => t.label !== 'Boss'));
-  assert.equal((await state()).window, null);
-  await cmd('grid', { by: 'profiles' });
-  await until('one window with both', async () => (await mine()).length === 1 && new Set((await state()).tabs.map((t) => t.label)).size > 1 && (await state()).grid?.length >= 2);
-  await cmd('grid');
-  await until('two windows again', async () => (await mine()).length === 2 && !(await state()).grid && (await state()).tabs.every((t) => t.label !== 'Boss'));
-  const again = (await mine()).find((t) => t.id !== first.id);
-  await until('its shell', () => evalIn(again, 'typeof state !== "undefined" && !!state?.window'));
-  await evalIn(again, 'pair.cmd("joinWindow"); 0');
-  await until('one window', async () => (await mine()).length === 1);
-  await cmd('switchProfile', { id });
-  await until('its tabs are kept', async () => (await state()).tabs.some((t) => t.url.endsWith('/signs-in')));
-  await cmd('switchProfile', { id: 'default' });
-});
-
 test('the tools say what they do, and the side panel closes and opens', async () => {
   await ui('showTools()');
   const rows = JSON.parse(await ui("JSON.stringify([...document.querySelectorAll('#drop .option')].map((o) => [o.querySelector('b').textContent, o.querySelector('.dim').textContent, !!o.querySelector('input, button')]))"));
@@ -290,6 +263,22 @@ test('the tools say what they do, and the side panel closes and opens', async ()
   await ui(`document.querySelector('#drop input[aria-label="Side panel"]').click()`);
   await until('panel open again', shown);
   await ui('hide()');
+});
+
+test('the tab strip groups tabs by profile, and a group opens where it was left', async () => {
+  const { id } = (await state()).profiles.find((p) => p.label === 'Boss');
+  await cmd('switchProfile', { id });
+  await open('/of-boss');
+  const strip = () => ui(`[...document.querySelectorAll('#tabs > .bunch')].map((b) => b.firstChild.textContent + ':' + b.lastChild.textContent + ':' + b.classList.contains('open'))`);
+  const count = async (who) => (await state()).profiles.find((p) => p.label === who).tabs;
+  await until('Boss is open', async () => { const s = await strip(); return s.includes(`Default:${await count('Default')}:false`) && s.includes(`Boss:${await count('Boss')}:true`) && s.filter((x) => x.endsWith('true')).length === 1; });
+  await ui(`[...document.querySelectorAll('#tabs > .bunch')].find((b) => b.firstChild.textContent === 'Default').click()`);
+  await until('Default is open', async () => (await state()).profile === 'default' && (await strip()).includes(`Default:${await count('Default')}:true`) && (await strip()).includes(`Boss:${await count('Boss')}:false`));
+  assert.equal(await ui(`document.querySelectorAll('#tabs > .add').length`), 1);
+  await ui(`[...document.querySelectorAll('#tabs > .bunch')].find((b) => b.firstChild.textContent === 'Boss').click()`);
+  await until('the same page again', async () => { const s = await state(); return s.tabs.find((t) => t.id === s.active)?.url.endsWith('/of-boss'); });
+  await cmd('switchProfile', { id: 'default' });
+  await until('Default', async () => (await state()).profile === 'default');
 });
 
 test('closing tabs never touches the tabs of another profile', async () => {

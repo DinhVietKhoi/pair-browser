@@ -79,7 +79,7 @@ function startDrag(e, el, t) {
     swallow = true;
     setTimeout(() => (swallow = false));
     $('tabs').classList.remove('sorting');
-    const mine = state.tabs.filter((x) => !x.agent);
+    const mine = byProfile().flatMap((g) => g.list);
     const [moved] = mine.splice(from, 1);
     const before = mine[to]?.id ?? null;
     mine.splice(to, 0, moved);
@@ -117,14 +117,32 @@ function drawTab(t) {
   return el;
 }
 
+function byProfile() {
+  const own = state.tabs.filter((t) => !t.agent);
+  return [
+    { list: own.filter((t) => !state.profiles.some((p) => p.id === t.profile)) },
+    ...state.profiles.map((p) => ({ p, list: own.filter((t) => t.profile === p.id) }))
+  ].filter((g) => g.list.length || g.p?.tabs);
+}
+function bunch({ p, list }) {
+  const open = list.length > 0;
+  const el = h('button', { class: `bunch${open ? ' open' : ''}`, 'aria-expanded': String(open), title: open ? L`Tabs of ${p.label}, open the list of profiles` : L`Show the tabs of ${p.label}`, onclick: () => (open ? showProfiles() : cmd('showProfile', { id: p.id })) }, h('span', { class: 'cut' }, p.label), h('span', { class: 'many' }, String(open ? list.length : p.tabs)));
+  if (p.color) el.style.setProperty('--tint', p.color);
+  return el;
+}
+
 function drawTabs() {
   if (dragging) return;
   const people = !!state.grid && state.gridBy === 'profiles';
-  render($('tabs'), [people, state.active, state.grid, [...folded], new Set(state.tabs.filter((t) => !t.agent).map((t) => t.label)).size > 1, state.tabs.map((t) => [t.id, t.title, t.url, t.agent, t.loading, t.label, t.asleep, t.icon, t.sound, t.color, t.pinned, t.errors > 0])], () => {
+  render($('tabs'), [people, state.profile, state.profiles.map((p) => [p.id, p.label, p.color, p.tabs]), state.active, state.grid, [...folded], new Set(state.tabs.filter((t) => !t.agent).map((t) => t.label)).size > 1, state.tabs.map((t) => [t.id, t.title, t.url, t.agent, t.loading, t.label, t.asleep, t.icon, t.sound, t.color, t.pinned, t.errors > 0])], () => {
     const groups = Map.groupBy(state.tabs.filter((t) => t.agent), (t) => t.group);
+    const own = byProfile().filter((g) => !(people && g.p));
+    const several = own.length > 1;
+    const now = people ? null : own.find((g) => g.list.length && (g.p?.id ?? 'temporary') === state.profile) ?? own.findLast((g) => g.list.length);
+    const plus = () => h('button', { class: 'add', 'aria-label': L('New tab'), title: window.pair.mac ? '⌘T' : 'Ctrl+T', onclick: () => cmd('new', {}) }, '+');
     return [
-      ...state.tabs.filter((t) => !t.agent && !(people && t.profile)).map(drawTab),
-      !people && h('button', { class: 'add', 'aria-label': L('New tab'), title: window.pair.mac ? '⌘T' : 'Ctrl+T', onclick: () => cmd('new', {}) }, '+'),
+      ...own.flatMap((g) => [several && g.p && bunch(g), ...g.list.map(drawTab), g === now && plus()]),
+      !people && !now && plus(),
       ...[...groups].map(([g, list]) => {
         const shut = isFolded(g, list.length);
         const bad = list.filter((t) => t.errors).length;
@@ -394,9 +412,6 @@ function showProfiles(fresh = true) {
     p.isPrivate && h('span', { class: 'pill' }, L('Hidden from agents')),
     p.id === state.profile ? h('span', { class: 'pill good' }, L('In use')) : p.tabs > 0 && h('span', { class: 'dim' }, `${p.tabs} ${p.tabs === 1 ? 'tab' : 'tabs'}`),
     tab?.url && !tab.agent && p.id !== state.profile && h('button', { class: 'quiet', title: L`Open ${hostOf(tab.url)} as ${p.label}`, onclick: () => { hide(); cmd('openAs', { profile: p.id }); } }, L('Open this page')),
-    p.id === state.window ? h('button', { class: 'quiet', title: L('Move these tabs back to the main window'), onclick: () => { hide(); cmd('joinWindow'); } }, L('Close window'))
-      : p.window ? h('button', { class: 'quiet', onclick: () => { hide(); cmd('profileWindow', { id: p.id }); } }, L('Show window'))
-      : p.canSplit && h('button', { class: 'quiet', title: L`Move the tabs of ${p.label} to their own window`, onclick: () => { hide(); cmd('profileWindow', { id: p.id }); } }, L('New window')),
     h('button', { class: 'quiet', onclick: () => { hide(); cmd('googleAccount', { id: p.id }); } }, p.account ? L('Account') : L('Sign in')),
     h('button', { class: 'quiet', 'aria-label': L`Edit ${p.label}`, onclick: () => editProfile(p) }, L('Edit')));
   show('panel people', panel(L('Profiles'),
@@ -700,7 +715,7 @@ function showTools() {
   const button = (label, text, act, disabled) => h('button', { class: 'soft', 'aria-label': label, disabled, onclick: act }, text);
   show('panel tools', panel(L('Tools'),
     row('grid', L('Grid'), L('See several tabs side by side in one window.'), flip(L('Grid'), !!state.grid, run('grid')), key('⇧⌘G', 'Ctrl+Shift+G')),
-    state.profiles.length > 1 && row('people', L('Grid of profiles'), L('One page of every profile side by side. Separate windows join in, and split again when you leave.'), flip(L('Grid of profiles'), !!state.grid && state.gridBy === 'profiles', (on) => run('grid', on ? { by: 'profiles' } : {})())),
+    state.profiles.length > 1 && row('people', L('Grid of profiles'), L('One page of every profile side by side.'), flip(L('Grid of profiles'), !!state.grid && state.gridBy === 'profiles', (on) => run('grid', on ? { by: 'profiles' } : {})())),
     row('leaf', L('Light grid'), L('Only the page you use runs. The others rest as pictures to save memory. Click one to wake it.'), flip(L('Light grid'), !!state.light, (on) => cmd('light', { on }))),
     row('shield', L('Block ads'), L('Hides ads and trackers. The page reloads. Your dev sites are left alone.'), flip(L('Block ads'), state.ads, () => cmd('ads'))),
     row('pip', L('Picture in picture'), L('The video floats above other windows while you do something else.'), button(L('Picture in picture'), state.floating ? L('Stop') : L('Start'), run('pip'), !web)),
