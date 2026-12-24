@@ -68,6 +68,7 @@ async function start() {
   await until('first state', () => ui("typeof state !== 'undefined' && !!state"));
 }
 const stop = async () => {
+  if (app.exitCode !== null || app.signalCode !== null) return;
   const gone = new Promise((r) => app.once('exit', r));
   app.kill();
   await gone;
@@ -301,9 +302,9 @@ test('closing tabs never touches the tabs of another profile', async () => {
     const s = await state();
     return s.profile === id && s.tabs.length > 0 && s.tabs.every((t) => t.label === 'Boss' && !t.url);
   });
+  assert.equal((await state()).profiles.find((p) => p.id === 'default').tabs, others);
   await cmd('switchProfile', { id: 'default' });
   const kept = await until('the others are here', async () => (await state()).tabs.findLast((t) => t.label === 'Default' && t.url.endsWith('/me')));
-  assert.equal((await state()).profiles.find((p) => p.id === 'default').tabs, others);
   await cmd('activate', { id: kept.id });
 });
 
@@ -884,7 +885,7 @@ test('open tabs come back after a restart, only the active one is loaded', async
   const before = (await state()).tabs.filter((t) => t.url).map((t) => t.url);
   await stop();
   assert.ok(existsSync(join(home, 'session.json')));
-  assert.equal(JSON.parse(readFileSync(join(home, 'session.json'), 'utf8')).tabs.filter((t) => t.partition === 'persist:user').length, before.length);
+  assert.equal(JSON.parse(readFileSync(join(home, 'session.json'), 'utf8')).tabs.filter((t) => t.label === web.label).length, before.length);
   await start();
   await until('restored', async () => (await state()).tabs.length === before.length);
   const tabs = (await state()).tabs;

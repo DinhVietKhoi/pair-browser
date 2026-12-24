@@ -848,7 +848,7 @@ function drawBar(tab) {
   $('agents').setAttribute('aria-label', $('agents').title);
   if ($('here')) render($('here'), state.sessions, sessionList);
   $('failed').hidden = !state.failed || !!state.grid;
-  $('start').hidden ||= !!state.grid;
+  $('start').hidden = !!tab?.url || !!state.failed || !!state.grid;
   $('stage').classList.toggle('paged', !!state.grid || ($('start').hidden && $('failed').hidden));
   const p = state.profiles.find((x) => x.id === state.profile);
   $('profile').hidden = !!tab?.agent;
@@ -873,7 +873,6 @@ function drawBar(tab) {
   $('rec').lastElementChild.textContent = L`Stop, ${state.recording} ${state.recording === 1 ? L('step') : L('steps')}`;
   $('pick').setAttribute('aria-pressed', String(state.picking));
   $('pick').lastElementChild.textContent = state.picking ? L('Click an element') : L('Show agent');
-  $('start').hidden = !!tab?.url || !!state.failed;
   render($('local'), state.local, () => state.local.map((l) => h('button', { class: 'tile server', onclick: () => cmd('go', { url: `http://localhost:${l.port}` }) }, h('b', {}, `localhost:${l.port}`), h('span', { title: l.root }, l.root.split(/[\\/]/).slice(-2).join('/')), l.branch && !l.root.replaceAll('\\', '/').endsWith(`/${l.branch}`) && h('span', {}, l.branch))));
 }
 

@@ -95,6 +95,8 @@ export async function openWindow({ port, profiles, tabs, settings = {}, body = '
   ui = await wire(page.webSocketDebuggerUrl);
   main = await wire((await list(port + 1))[0].webSocketDebuggerUrl);
   if (LINUX) await onWindow('win.setPosition(0, 0)');
+  for (let i = 0; i < 60 && !(await ui('!!sendArea.last')); i++) await wait(100);
+  assert.ok(await ui('!!sendArea.last'), 'the window never said where pages go');
   await wait(1500);
   const stop = async () => {
     for (const ws of sockets) ws.close();

@@ -326,7 +326,7 @@ body > header { background: var(--shell); }
 #veil.dim { background: light-dark(#1c183052, #0009); }
 #drop:not(.offer) { box-shadow: 0 16px 48px light-dark(#1c183038, #000a); }
 #drop.panel:not(.menu, .people, .tools), #drop.sketch { top: 108px; }
-#drop.people { translate: none; width: min(640px, 100% - 20px); }
+#drop.people { translate: none; width: min(740px, 100% - 20px); }
 body.float, body.float #stage.paged, body.float #grid, body.float .cell { background: transparent; }
 body.float .cell header { background: var(--panel); }
 body.float .cell .view.page { background: transparent; }
@@ -373,3 +373,5 @@ body.float .cell .view.page { background: transparent; }
 #agents span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team .chip { display: flex; gap: 5px; align-items: center; }
 .team .chip .cut { max-width: 150px; }
+@media (max-width: 1240px) { body:has(#rec:not([hidden]), #update:not([hidden])) :is(#pick span, #tools span) { display: none; } }
+@media (max-width: 1000px) { body:has(#rec:not([hidden]), #update:not([hidden])) #ungrid { display: none; } }

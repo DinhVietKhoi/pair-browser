@@ -21,7 +21,7 @@ test('every page of the grid is really painted, also after sleep and a new windo
       await cmd('grid');
       await cmd('sleepNow');
       await wait(500);
-      assert.ok(await ui('state.tabs.filter((t) => t.asleep).length >= 2'), 'tabs did not go to sleep');
+      assert.ok((await onWindow('win.contentView.children.length')) <= 3, 'tabs did not go to sleep');
       await cmd('grid', { by: 'profiles' });
       await wait(1400);
       whole(await painted(`grid-${width}-woken`, '.cell .view'), 4);
@@ -91,6 +91,7 @@ test('a profile gets its own window, and the grid brings them together', { skip 
   await wait(2000);
   assert.equal(await ui('state.grid.length'), 4);
   assert.equal(await onWindow('BaseWindow.getAllWindows().length'), 1);
+  assert.ok(await ui("$('start').hidden && !$('grid').hidden && document.querySelectorAll('.cell').length === 4"), 'the grid is not covered by the start page');
   await picture('together');
   await cmd('grid');
   await wait(2000);
