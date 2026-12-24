@@ -80,6 +80,8 @@ Six identical pages, empty profiles, measured one browser at a time on a 16 GB M
 | Chrome | 1,451 MB | not measured | 1,783 MB | not measured |
 | Cốc Cốc | 1,791 MB | not measured | not measured | not measured |
 
+The app speaks English and Vietnamese. It follows the language of your computer; change it in **Settings > General > Language**.
+
 For many tabs there is the **light grid**: the page you use runs, the others are pictures that sleep. Measured with Wikipedia articles, the grid open:
 
 | | All running | Light grid, tabs asleep |

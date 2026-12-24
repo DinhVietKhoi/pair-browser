@@ -16,7 +16,7 @@ import { parseCsv } from '../src/app/csv.mjs';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const PORT = 9371;
 const home = mkdtempSync(join(tmpdir(), 'pair-day-'));
-const env = { ...process.env, PAIR_HOME: home, PAIR_HIDDEN: '1' };
+const env = { ...process.env, PAIR_LANG: 'en', PAIR_HOME: home, PAIR_HIDDEN: '1' };
 delete env.ELECTRON_RUN_AS_NODE;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let app;
@@ -646,7 +646,24 @@ test('settings are kept, and the menu works with the keyboard', async () => {
   await ui('hide()');
 });
 
-test('no label is cut off or spills out of its button', async () => {
+test('the app speaks Vietnamese when asked, and never translates pages', async () => {
+  await open('/chung');
+  await cmd('setting', { name: 'lang', value: 'vi' });
+  await until('settings in Vietnamese', () => ui("document.querySelector('.options b')?.textContent === 'Ngôn ngữ'"));
+  assert.equal(await ui('document.documentElement.lang'), 'vi');
+  assert.equal(await ui("$('query').placeholder"), 'Tìm, hoặc mở một địa chỉ hay port');
+  assert.ok((await ui("document.querySelector('#tabs').textContent")).includes('Page /chung'));
+  assert.equal(await ui('L`Close ${"General"}`'), 'Đóng General');
+  await cmd('setting', { name: 'lang', value: 'system' });
+  await until('back in English', () => ui("document.querySelector('.options b')?.textContent === 'Language'"));
+  await ui('hide()');
+});
+
+for (const lang of ['en', 'vi']) test(`no label is cut off or spills out of its button (${lang})`, async () => {
+  if (lang === 'vi') {
+    await cmd('setting', { name: 'lang', value: 'vi' });
+    await until('settings in Vietnamese', () => ui("document.querySelector('.options b')?.textContent === 'Ngôn ngữ'"));
+  }
   const send = await attach(/ui\/index\.html/, true);
   await ui(`window.scan = (where) => {
     const bad = [];
@@ -699,6 +716,11 @@ test('no label is cut off or spills out of its button', async () => {
   }
   await send('Emulation.clearDeviceMetricsOverride');
   await ui('document.adoptedStyleSheets = []; 0');
+  if (lang === 'vi') {
+    await cmd('setting', { name: 'lang', value: 'system' });
+    await until('back in English', () => ui("document.querySelector('.options b')?.textContent === 'Language'"));
+    await ui('hide()');
+  }
   assert.deepEqual([...new Set(found)], []);
 });
 

@@ -14,7 +14,7 @@ import { chromium } from 'playwright-core';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const home = mkdtempSync(join(tmpdir(), 'pair-base-'));
-const env = { ...process.env, PAIR_HOME: home, ...(process.env.CI && { PAIR_ARGS: '--no-sandbox' }) };
+const env = { ...process.env, PAIR_LANG: 'en', PAIR_HOME: home, ...(process.env.CI && { PAIR_ARGS: '--no-sandbox' }) };
 const instances = () => readdirSync(tmpdir()).filter((n) => n.startsWith('pair-agent-'));
 const before0 = instances();
 const mine = () => instances().filter((n) => !before0.includes(n));

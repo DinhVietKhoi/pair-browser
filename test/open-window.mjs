@@ -73,11 +73,11 @@ export async function openWindow({ port, profiles, tabs, settings = {} }) {
   writeFileSync(join(home, 'profiles.json'), JSON.stringify(profiles.map((id) => ({ id, label: `Person ${id}`, color: '#2f6fed', isPrivate: false }))));
   writeFileSync(join(home, 'settings.json'), JSON.stringify(settings));
   writeFileSync(join(home, 'session.json'), JSON.stringify({ tabs: tabs.map(([path, who]) => ({ title: path, url: base + path, partition: who ? `persist:p-${who}` : 'persist:user', label: who ? `Person ${who}` : 'Default', isPrivate: false, pinned: false })), active: 0 }));
-  app = spawn(createRequire(import.meta.url)('electron'), [`--inspect=${port + 1}`, ROOT, `--remote-debugging-port=${port}`, '--use-mock-keychain', '--disable-backgrounding-occluded-windows'], { env: { ...process.env, PAIR_HOME: home, PAIR_CONFIG: join(home, 'none.mjs'), PAIR_HIDDEN: 'away' }, stdio: 'ignore' });
+  app = spawn(createRequire(import.meta.url)('electron'), [`--inspect=${port + 1}`, ROOT, `--remote-debugging-port=${port}`, '--use-mock-keychain', '--disable-backgrounding-occluded-windows'], { env: { ...process.env, PAIR_LANG: 'en', PAIR_HOME: home, PAIR_CONFIG: join(home, 'none.mjs'), PAIR_HIDDEN: 'away' }, stdio: 'ignore' });
   let page;
   for (let i = 0; i < 100 && !page; i++) {
     await wait(150);
-    page = (await list(port)).find((x) => x.url.endsWith('ui/index.html'));
+    page = (await list(port)).find((x) => x.url.includes('ui/index.html'));
   }
   ui = await wire(page.webSocketDebuggerUrl);
   main = await wire((await list(port + 1))[0].webSocketDebuggerUrl);

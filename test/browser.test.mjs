@@ -12,7 +12,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const home = mkdtempSync(join(tmpdir(), 'pair-test-'));
-const env = { ...process.env, PAIR_HOME: home, PAIR_HIDDEN: '1' };
+const env = { ...process.env, PAIR_LANG: 'en', PAIR_HOME: home, PAIR_HIDDEN: '1' };
 const TOKEN = 'eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0.c2ln';
 let server, origin, app, a, b;
 

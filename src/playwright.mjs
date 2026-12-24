@@ -27,7 +27,7 @@ export async function launch(chromium, { headless = true } = {}) {
       if (Date.now() > end || app.child.exitCode !== null) throw new Error('could not start Pair Browser');
       await sleep(150);
       remote ??= await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null);
-      const page = remote?.contexts()[0]?.pages().find((p) => p.url().endsWith('/ui/index.html'));
+      const page = remote?.contexts()[0]?.pages().find((p) => new URL(p.url()).pathname.endsWith('/ui/index.html'));
       if (page && (await page.evaluate('typeof state !== "undefined" && !!state').catch(() => false))) shell = page;
     }
   } catch (e) {

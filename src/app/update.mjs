@@ -1,3 +1,4 @@
+import '../ui/lang.js';
 import { app, net, shell } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -48,7 +49,7 @@ export function newest(releases, current) {
 
 async function download(asset, dir, onProgress) {
   const r = await net.fetch(asset.url, { credentials: 'omit' });
-  if (!r.ok) throw new Error(`The download failed (${r.status}).`);
+  if (!r.ok) throw new Error(L`The download failed (${r.status}).`);
   const path = join(dir, asset.name);
   const out = createWriteStream(path);
   const hash = createHash('sha256');
@@ -63,7 +64,7 @@ async function download(asset, dir, onProgress) {
   } finally {
     await new Promise((done) => out.end(done));
   }
-  if (hash.digest('hex') !== asset.sha256) throw new Error('The downloaded file is damaged. Try again.');
+  if (hash.digest('hex') !== asset.sha256) throw new Error(L('The downloaded file is damaged. Try again.'));
   return path;
 }
 
@@ -113,7 +114,7 @@ export function createUpdater(changed) {
   const look = async () => {
     if (phase !== 'new') return;
     const r = await net.fetch(FEED, { headers: { accept: 'application/vnd.github+json' }, credentials: 'omit' });
-    if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
+    if (!r.ok) throw new Error(L`GitHub answered ${r.status}`);
     found = newest(await r.json(), app.getVersion());
     changed();
   };
@@ -156,7 +157,7 @@ export function createUpdater(changed) {
       if (!asset) return shell.openExternal(found.url);
       return fetchIt(asset).catch((e) => {
         shell.openExternal(found.url);
-        return { error: `Could not update by itself: ${e.message}` };
+        return { error: L`Could not update by itself: ${e.message}` };
       });
     }
   };

@@ -30,11 +30,11 @@ Chrome hằng ngày đang giữ mail, chat và tài khoản cá nhân. Nó cũng
 
 | Bất cập | Trong Pair Browser |
 |---|---|
-| Phải tả UI bằng chữ | Bấm **Show agent**, chọn phần tử, ghi yêu cầu, bấm Send. Agent đọc được component, `file:line`, style và ảnh. |
+| Phải tả UI bằng chữ | Bấm **Chỉ cho agent**, chọn phần tử, ghi yêu cầu, bấm Send. Agent đọc được component, `file:line`, style và ảnh. |
 | Tab lẫn lộn | App riêng, cookie riêng. Tab của agent có dấu riêng và tách khỏi tab của bạn. |
 | Không thấy agent đang làm gì | Agent có con trỏ chuột riêng, gắn tên. Mở tab của nó là thấy nó di chuyển, bấm, gõ. |
 | Không biết đang ở nhánh nào | Thanh địa chỉ hiện nhánh git của dev server. Màn mở đầu liệt kê các server đang chạy. |
-| Lỗi nằm rải rác | **Issues** gom lỗi console, exception, network, GraphQL. Một nút gửi hết cho agent. |
+| Lỗi nằm rải rác | **Lỗi** gom lỗi console, exception, network, GraphQL. Một nút gửi hết cho agent. |
 | Mỗi lệnh một cú click | `act` chạy cả chuỗi thao tác, tự chờ sau mỗi bước, chỉ trả phần thay đổi kèm toast, request, lỗi. |
 | Agent đá phiên của nhau | Mỗi tài khoản một kho cookie riêng. Hai agent không dùng chung một tài khoản cùng lúc. |
 | Lỡ tay vào production | Agent chỉ mở được host bạn cho phép. Host bị chặn thì không ai mở được, kể cả bạn. |
@@ -47,16 +47,16 @@ Ngoài ra còn giả response GraphQL (lỗi, rỗng, chậm) mà không sửa c
 - **Profile**: mở một trang bằng nhiều tài khoản cùng lúc, mỗi profile giữ đăng nhập riêng. Đặt tên và màu cho từng profile, xem profile đang dùng tài khoản Google nào, chuyển qua lại, và chỉ hiện tab của profile đang dùng. Pair Browser chỉ hỏi Google tên và ảnh tài khoản khi profile đó đã đăng nhập Google.
 - **Grid**: xem tối đa 9 tab đang chạy cạnh nhau (⌘⇧G), hoặc một trang ở cỡ desktop, tablet, điện thoại.
 - **Lệnh**: gõ `>` ở thanh địa chỉ để mở trang bằng profile khác, sang environment khác, làm chậm mạng, ngắt mạng, đổi light / dark.
-- **Requests** liệt kê request GraphQL và REST kèm dữ liệu gửi đi, nhận về. Bấm một nút là giả được response lỗi, rỗng hoặc chậm, hoặc copy thành cURL.
-- **Storage** xem và sửa cookie, local storage, session storage. Agent không có tool cho phần này.
-- **React components**: React DevTools chính thức (component và profiler) của trang, mở ở cửa sổ riêng. Lúc mở, trang tải lại một lần.
-- **Record steps**: làm một lần, sau đó chạy lại hoặc đưa các bước cho agent. Ô mật khẩu, thẻ, mã OTP và API key được bỏ qua khi trang có đánh dấu hoặc đặt tên rõ; nên xem lại các bước trước khi gửi.
+- **Request** liệt kê request GraphQL và REST kèm dữ liệu gửi đi, nhận về. Bấm một nút là giả được response lỗi, rỗng hoặc chậm, hoặc copy thành cURL.
+- **Lưu trữ** xem và sửa cookie, local storage, session storage. Agent không có tool cho phần này.
+- **Component React**: React DevTools chính thức (component và profiler) của trang, mở ở cửa sổ riêng. Lúc mở, trang tải lại một lần.
+- **Ghi các bước**: làm một lần, sau đó chạy lại hoặc đưa các bước cho agent. Ô mật khẩu, thẻ, mã OTP và API key được bỏ qua khi trang có đánh dấu hoặc đặt tên rõ; nên xem lại các bước trước khi gửi.
 - **Vẽ lên ảnh chụp** (⌘⇧S): khung, mũi tên, số, che chỗ riêng tư, rồi gửi, copy hoặc lưu.
 - JSON hiện dạng cây.
 
 ## Dùng hằng ngày
 
-- **Block ads** là công tắc trên thanh công cụ, chặn cả quảng cáo YouTube, bằng bộ lọc mã nguồn mở của Ghostery. Trang dev của bạn thì không đụng tới.
+- **Chặn quảng cáo** là công tắc trên thanh công cụ, chặn cả quảng cáo YouTube, bằng bộ lọc mã nguồn mở của Ghostery. Trang dev của bạn thì không đụng tới.
 - **Mật khẩu đã lưu** được mã hoá bằng keychain của máy, tự điền sau lần bấm hoặc gõ phím đầu tiên trên trang, nhập được từ file CSV của browser khác. Agent không lấy được.
 - **Trang nguy hiểm** có trong danh sách lừa đảo / mã độc công khai thì bị chặn trước khi tải.
 - **Tab nền tự ngủ** sau 10 phút để trả lại RAM. Tab đang phát tiếng, dùng camera, có thứ bạn đang gõ hoặc tick dở, hay có hỏi trước khi rời trang thì không ngủ.
@@ -64,7 +64,7 @@ Ngoài ra còn giả response GraphQL (lỗi, rỗng, chậm) mà không sửa c
 - **Ghim tab**, và **tab set**: lưu các tab đang mở dưới một tên, sau này mở lại cả nhóm. Bấm chuột phải vào tab để xem thêm.
 - **Đồng bộ** bookmark, bộ tab, environment và tên profile giữa các máy qua một thư mục trong iCloud, Google Drive, Dropbox hay OneDrive của chính bạn. Không cần tài khoản, không có server. Mật khẩu, phiên đăng nhập và lịch sử không được đồng bộ, còn file trong thư mục đó thì không mã hoá.
 - **Ô địa chỉ**: gõ `@yt mèo` để tìm trên YouTube (còn có `@gh`, `@maps`, `@img`, `@wiki`, `@npm`, `@mdn`, `@so`), gõ `12*3.5` là ra kết quả, gõ `>` để thấy mọi lệnh: đổi máy tìm kiếm, tốc độ video, lưu PDF, copy link bỏ phần theo dõi, đóng tab trùng.
-- **Reading view** chỉ giữ lại bài viết. **Translate with Google** mở bản dịch; địa chỉ trang được gửi cho Google nên không dùng được ở profile private và trang dev.
+- **Chế độ đọc** chỉ giữ lại bài viết. **Dịch bằng Google** mở bản dịch; địa chỉ trang được gửi cho Google nên không dùng được ở profile private và trang dev.
 - Kéo thả tab, tab private, lịch sử (⌘Y), file đã tải (⌘J), bookmark (nhập được từ Chrome, Brave, Cốc Cốc, Edge), tìm trong trang, picture in picture, chụp cả trang, lấy mã màu, xoá dữ liệu từng trang, hỏi quyền camera / micro / vị trí, pop-up chỉ mở khi bạn bấm.
 - Vào trang thường thì panel dev tự ẩn và app không ghi lại gì.
 
@@ -82,6 +82,8 @@ Ngoài ra còn giả response GraphQL (lỗi, rỗng, chậm) mà không sửa c
 
 Cùng một nhân nên trang nặng vẫn nặng, phần chênh nằm ở những thứ quanh nó. Chrome và Brave cũng cho tab ngủ được, phần đó chưa so.
 
+App có tiếng Việt và tiếng Anh. Mặc định theo ngôn ngữ của máy, đổi trong **Cài đặt > Chung > Ngôn ngữ**.
+
 Mở nhiều tab thì có **lưới nhẹ**: trang đang dùng thì chạy, các trang còn lại là ảnh chụp và ngủ. Đo bằng bài Wikipedia, đang mở lưới:
 
 | | Chạy hết | Lưới nhẹ, tab đã ngủ |
@@ -89,7 +91,7 @@ Mở nhiều tab thì có **lưới nhẹ**: trang đang dùng thì chạy, các
 | 20 tab | 2.243 MB | 406 MB |
 | 50 tab | 7.370 MB | 294 MB |
 
-Tab ngủ thì không làm gì cho tới khi bạn bấm vào. Tab chat hay dashboard thì bấm chuột phải vào tab, chọn **Keep Running in the Background**.
+Tab ngủ thì không làm gì cho tới khi bạn bấm vào. Tab chat hay dashboard thì bấm chuột phải vào tab, chọn **Giữ chạy ở nền**.
 
 ## Những gì nó không làm
 
@@ -110,25 +112,25 @@ Bản cài chưa ký với Apple và Microsoft nên lần đầu mở sẽ bị 
 - **macOS báo "Apple could not verify…"**: vào **System Settings > Privacy & Security**, kéo xuống mục Security, bấm **Open Anyway**.
 - **macOS báo "is damaged"**: bấm Cancel, rồi chạy `xattr -dr com.apple.quarantine "/Applications/Pair Browser.app"` trong terminal. Lệnh này gỡ dấu "tải từ internet".
 - **Windows SmartScreen**: bấm **More info** rồi **Run anyway**.
-- **macOS hỏi quyền đọc Desktop hay Documents**: chỉ hỏi sau khi bạn bấm **Show branch names** hoặc mở kết quả test, vì project nằm trong thư mục đó. Cập nhật xong sẽ hỏi lại vì app chưa ký.
+- **macOS hỏi quyền đọc Desktop hay Documents**: chỉ hỏi sau khi bạn bấm **Hiện tên nhánh** hoặc mở kết quả test, vì project nằm trong thư mục đó. Cập nhật xong sẽ hỏi lại vì app chưa ký.
 - **Linux AppImage**: `chmod +x` file đó rồi mở.
 
 Chạy từ mã nguồn (Node 22 trở lên): `npm install` rồi `npm start`.
 
 ## Kết nối agent
 
-Mở **Settings > Agents** (⌘,), bấm **Copy message** rồi dán vào chat của agent, nó tự kết nối. Muốn tự làm thì cũng ở trang đó có sẵn lệnh cho Claude Code, Codex, Gemini CLI, VS Code, và cấu hình cho Cursor hay agent khác chạy được MCP server trên máy.
+Mở **Cài đặt > Agent** (⌘,), bấm **Copy tin nhắn** rồi dán vào chat của agent, nó tự kết nối. Muốn tự làm thì cũng ở trang đó có sẵn lệnh cho Claude Code, Codex, Gemini CLI, VS Code, và cấu hình cho Cursor hay agent khác chạy được MCP server trên máy.
 
 Chỉ làm một lần. Từ đó:
 
 - Agent vừa mở phiên là hiện trên thanh công cụ, kèm thư mục nó đang làm.
 - App đang tắt thì agent tự mở ở lần gọi đầu tiên.
-- Agent nào cũng nhận cùng một bộ quy tắc làm việc qua MCP, bạn không phải tự viết. Agent nào bỏ qua thì bấm **Copy rules** rồi dán vào `AGENTS.md` hoặc file rule của nó.
+- Agent nào cũng nhận cùng một bộ quy tắc làm việc qua MCP, bạn không phải tự viết. Agent nào bỏ qua thì bấm **Copy quy tắc** rồi dán vào `AGENTS.md` hoặc file rule của nó.
 
 ## Cách dùng
 
 1. Bật dev server rồi chọn nó ở màn mở đầu.
-2. Bấm **⌘⇧E**, chọn phần tử, ghi cần đổi gì, bấm **Send**.
+2. Bấm **⌘⇧E**, chọn phần tử, ghi cần đổi gì, bấm **Gửi**.
 3. Dán vào agent. Nút Send đã copy sẵn câu nhắn để agent đọc ghi chú của bạn.
 
 Phím tắt, danh sách tool, bảo mật và cách tìm số dòng: xem [README tiếng Anh](README.md).

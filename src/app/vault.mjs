@@ -1,3 +1,4 @@
+import '../ui/lang.js';
 import { app, clipboard, dialog, ipcMain, safeStorage, systemPreferences } from 'electron';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -58,7 +59,7 @@ export function createVault({ isUserPage, onOffer }) {
     },
     list: () => (usable() ? read().logins.map(({ origin, user }) => ({ origin, user })).sort((a, b) => a.origin.localeCompare(b.origin)) : []),
     async copy(login) {
-      if (process.platform === 'darwin' && systemPreferences.canPromptTouchID()) await systemPreferences.promptTouchID('copy a saved password');
+      if (process.platform === 'darwin' && systemPreferences.canPromptTouchID()) await systemPreferences.promptTouchID(L('copy a saved password'));
       const found = read().logins.find(same(login));
       if (!found) return false;
       clipboard.writeText(found.pass);
@@ -70,8 +71,8 @@ export function createVault({ isUserPage, onOffer }) {
       write({ ...data, logins: data.logins.filter((l) => !same(login)(l)) });
     },
     async importCsv(win) {
-      if (!usable()) throw new Error('This computer has no secure storage, so passwords cannot be saved');
-      const { filePaths } = await dialog.showOpenDialog(win, { message: 'Choose the CSV file you exported from your old browser', filters: [{ name: 'CSV', extensions: ['csv'] }], properties: ['openFile'] });
+      if (!usable()) throw new Error(L('This computer has no secure storage, so passwords cannot be saved'));
+      const { filePaths } = await dialog.showOpenDialog(win, { message: L('Choose the CSV file you exported from your old browser'), filters: [{ name: 'CSV', extensions: ['csv'] }], properties: ['openFile'] });
       if (!filePaths[0]) return null;
       const fresh = parseCsv(await readFile(filePaths[0], 'utf8'));
       const data = read();

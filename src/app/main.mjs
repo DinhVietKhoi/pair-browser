@@ -1,3 +1,4 @@
+import '../ui/lang.js';
 import { randomUUID } from 'node:crypto';
 import { app, BaseWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, session, shell } from 'electron';
 import { appendFileSync, copyFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -65,6 +66,11 @@ const testTabs = new Map();
 const testPopups = new Map();
 const testGrants = new Map();
 const settings = store('settings', {});
+const speak = () => {
+  const wanted = settings.get().lang ?? 'system';
+  globalThis.pairLang = (wanted === 'system' ? process.env.PAIR_LANG ?? app.getPreferredSystemLanguages()[0] ?? 'en' : wanted).startsWith('vi') ? 'vi' : 'en';
+};
+const loadShell = () => chrome.webContents.loadFile(join(UI, 'index.html'), { query: { lang: globalThis.pairLang } });
 const engine = () => (Object.hasOwn(ENGINES, settings.get().engine ?? '') ? settings.get().engine : 'google');
 const sync = createSync({ onChange: () => push() });
 const updater = createUpdater(() => push());
@@ -280,7 +286,7 @@ function mayLeave(tab) {
   if (isTest(tab)) return tab.leave !== false;
   if (tab.owner) return tab.answer?.accept ?? true;
   if (process.env.PAIR_HIDDEN === '1') return true;
-  return dialog.showMessageBoxSync(win, { type: 'question', message: 'Leave this page?', detail: `Changes you made on ${hostOf(tab.wc.getURL())} may not be saved.`, buttons: ['Leave', 'Stay'], defaultId: 0, cancelId: 1 }) === 0;
+  return dialog.showMessageBoxSync(win, { type: 'question', message: L('Leave this page?'), detail: L`Changes you made on ${hostOf(tab.wc.getURL())} may not be saved.`, buttons: [L('Leave'), L('Stay')], defaultId: 0, cancelId: 1 }) === 0;
 }
 
 const isTest = (tab) => tab.partition.startsWith('test-');
@@ -342,7 +348,7 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
       return { action: 'deny' };
     }
     if (Date.now() - (tab.gesture ?? 0) > 5000) {
-      if (!owner) notify(`Blocked a pop-up from ${hostOf(tab.wc.getURL())}`);
+      if (!owner) notify(L`Blocked a pop-up from ${hostOf(tab.wc.getURL())}`);
       return { action: 'deny' };
     }
     tab.gesture = 0;
@@ -824,14 +830,14 @@ const commands = {
     const others = list.filter((x) => x !== t && !x.pinned);
     const shut = (all) => () => all.forEach((x) => closeTab(x.id));
     Menu.buildFromTemplate([
-      ...(t.owner ? [] : [{ label: t.pinned ? 'Unpin Tab' : 'Pin Tab', click: () => commands.pin({ id }) }]),
-      ...(t.owner ? [] : [{ label: 'Keep Running in the Background', type: 'checkbox', checked: !!t.keep, click: () => commands.keep({ id }) }, { label: `Keep All Tabs of ${labelOf(t)} Running`, type: 'checkbox', checked: (settings.get().keep ?? []).includes(t.partition), click: () => commands.keep({ id, profile: true }) }]),
-      { label: 'Duplicate', enabled: !!live && !t.owner && !blank(live), click: () => copyOf(live) },
-      { label: grid?.includes(id) ? 'Remove From Grid' : 'Add to Grid', click: () => commands.gridToggle({ id }) },
-      ...(live ? [{ label: live.wc.isAudioMuted() ? 'Unmute Tab' : 'Mute Tab', click: () => commands.mute({ id }) }] : []),
+      ...(t.owner ? [] : [{ label: t.pinned ? L('Unpin Tab') : L('Pin Tab'), click: () => commands.pin({ id }) }]),
+      ...(t.owner ? [] : [{ label: L('Keep Running in the Background'), type: 'checkbox', checked: !!t.keep, click: () => commands.keep({ id }) }, { label: L`Keep All Tabs of ${labelOf(t)} Running`, type: 'checkbox', checked: (settings.get().keep ?? []).includes(t.partition), click: () => commands.keep({ id, profile: true }) }]),
+      { label: L('Duplicate'), enabled: !!live && !t.owner && !blank(live), click: () => copyOf(live) },
+      { label: grid?.includes(id) ? L('Remove From Grid') : L('Add to Grid'), click: () => commands.gridToggle({ id }) },
+      ...(live ? [{ label: live.wc.isAudioMuted() ? L('Unmute Tab') : L('Mute Tab'), click: () => commands.mute({ id }) }] : []),
       { type: 'separator' },
-      { label: 'Close Tab', click: () => closeTab(id) },
-      ...(t.owner ? [] : [{ label: 'Close Other Tabs', enabled: others.length > 0, click: shut(others) }, { label: 'Close Tabs to the Right', enabled: after.length > 0, click: shut(after) }])
+      { label: L('Close Tab'), click: () => closeTab(id) },
+      ...(t.owner ? [] : [{ label: L('Close Other Tabs'), enabled: others.length > 0, click: shut(others) }, { label: L('Close Tabs to the Right'), enabled: after.length > 0, click: shut(after) }])
     ]).popup();
   },
   sets: () => listSets().map((s) => ({ label: s.label, n: s.tabs.length, titles: s.tabs.map((t) => t.title || t.url) })),
@@ -853,12 +859,12 @@ const commands = {
     const tab = tabs.get(active);
     if (!tab || blank(tab) || tab.owner) return;
     const r = await tab.wc.executeJavaScript(READER, true).catch(() => 'none');
-    return r === 'none' ? { error: 'No article found on this page.' } : {};
+    return r === 'none' ? { error: L('No article found on this page.') } : {};
   },
   translate: () => {
     const tab = tabs.get(active);
     if (!tab || blank(tab) || tab.owner) return;
-    if (tab.private || isDev(tab)) return { error: 'Only public pages can be translated.' };
+    if (tab.private || isDev(tab)) return { error: L('Only public pages can be translated.') };
     newTab({ partition: tab.partition, label: tab.label }).open(`https://translate.google.com/translate?sl=auto&tl=${app.getLocale().split('-')[0]}&u=${encodeURIComponent(withoutSecrets(tab.wc.getURL()))}`).catch(() => {});
   },
   storage: () => {
@@ -868,7 +874,7 @@ const commands = {
   setStorage: (x) => writeStorage(tabs.get(active), x),
   dropStorage: (x) => dropStorage(tabs.get(active), x),
   privateTab: () => {
-    newTab({ partition: `temporary-${++seq}`, label: 'Private', temporary: true });
+    newTab({ partition: `temporary-${++seq}`, label: L('Private'), temporary: true });
     focusAddress();
   },
   openAs: ({ profile }) => {
@@ -881,7 +887,7 @@ const commands = {
     if (!tab || blank(tab)) return;
     const now = new URL(tab.wc.getURL());
     const next = new URL(now.pathname + now.search + now.hash, url).href;
-    if (isBlocked(next)) return { error: 'This host is blocked in config.mjs.' };
+    if (isBlocked(next)) return { error: L('This host is blocked in config.mjs.') };
     newTab({ partition: tab.partition, label: tab.label, isPrivate: tab.private, temporary: tab.temporary }).open(next).catch(() => {});
   },
   saveProfile: (p) => {
@@ -920,7 +926,7 @@ const commands = {
   signOutProfile: async ({ id }) => {
     const p = allProfiles().find((x) => x.id === id);
     if (!p) return;
-    const { response } = await dialog.showMessageBox(win, { type: 'question', message: `Sign ${p.label} out of every site?`, detail: 'Cookies and site data of this profile are erased and its tabs reload. Bookmarks, history and saved passwords are kept.', buttons: ['Sign Out Everywhere', 'Cancel'], defaultId: 1, cancelId: 1 });
+    const { response } = await dialog.showMessageBox(win, { type: 'question', message: L`Sign ${p.label} out of every site?`, detail: L('Cookies and site data of this profile are erased and its tabs reload. Bookmarks, history and saved passwords are kept.'), buttons: [L('Sign Out Everywhere'), L('Cancel')], defaultId: 1, cancelId: 1 });
     if (response) return { kept: true };
     const s = session.fromPartition(p.partition);
     await s.clearStorageData();
@@ -932,7 +938,7 @@ const commands = {
   dropProfile: async ({ id }) => {
     const p = allProfiles().find((x) => x.id === id && !x.fixed && x.id !== 'default');
     if (!p) return;
-    const { response } = await dialog.showMessageBox(win, { type: 'question', message: `Delete the profile ${p.label}?`, detail: 'Its tabs close and its sign-ins are erased. Saved passwords and bookmarks are kept.', buttons: ['Delete Profile', 'Cancel'], defaultId: 1, cancelId: 1 });
+    const { response } = await dialog.showMessageBox(win, { type: 'question', message: L`Delete the profile ${p.label}?`, detail: L('Its tabs close and its sign-ins are erased. Saved passwords and bookmarks are kept.'), buttons: [L('Delete Profile'), L('Cancel')], defaultId: 1, cancelId: 1 });
     if (response) return;
     for (const t of ordered()) if (t.partition === p.partition) closeTab(t.id);
     await session.fromPartition(p.partition).clearData();
@@ -954,7 +960,7 @@ const commands = {
     if (by) settings.set({ ...settings.get(), gridBy: by === 'profiles' ? 'profiles' : 'tabs' });
     if (settings.get().gridBy === 'profiles' && allProfiles().length > 1) return profileGrid();
     const all = visible().filter((t) => asleep.has(t.id) || !blank(t));
-    if (!all.length) return notify('Open a page first');
+    if (!all.length) return notify(L('Open a page first'));
     setGrid(all.map((t) => t.id), 'tabs');
   },
   gridPage: ({ at }) => {
@@ -1002,8 +1008,8 @@ const commands = {
   signInAs: async ({ account }) => {
     const here = tabs.get(active);
     const base = here && isDev(here) && !blank(here) ? new URL(here.wc.getURL()).origin : config.defaultBase;
-    if (!config.login || !base) return { error: 'config.mjs has no login function.' };
-    if (!goodAccount(account.trim())) return { error: 'That is not an account name.' };
+    if (!config.login || !base) return { error: L('config.mjs has no login function.') };
+    if (!goodAccount(account.trim())) return { error: L('That is not an account name.') };
     const partition = `persist:me-${account.trim().toLowerCase()}@@${new URL(base).host}`;
     const tab = newTab({ partition, label: account.trim() });
     try {
@@ -1046,7 +1052,7 @@ const commands = {
     if (/^\d{4,5}(\/|$)/.test(u)) u = `http://localhost:${u}`;
     else if (/^(localhost|127\.)/.test(u)) u = `http://${u}`;
     else if (!/^https?:\/\//.test(u)) u = /^[^\s/]+\.[a-z]{2,}(\/|$|:)/i.test(u) ? `https://${u}` : searchUrl(u, engine());
-    if (isBlocked(u)) return { error: 'This host is blocked in config.mjs.' };
+    if (isBlocked(u)) return { error: L('This host is blocked in config.mjs.') };
     const tab = tabs.get(active) ?? startTab();
     tab.open(u).then(refreshServers).catch((e) => tab.addError('app', e.message));
   },
@@ -1073,7 +1079,7 @@ const commands = {
     const tab = tabs.get(active);
     if (!tab || blank(tab)) return;
     clipboard.writeText(cleanUrl(tab.wc.getURL()));
-    notify('Copied the link without tracking');
+    notify(L('Copied the link without tracking'));
   },
   tidy: () => {
     const seen = new Map();
@@ -1085,13 +1091,13 @@ const commands = {
       else if (!t.pinned && !t.busy) extra.push(t.id);
     }
     extra.forEach((id) => closeTab(id));
-    notify(extra.length ? `Closed ${extra.length} duplicate ${extra.length === 1 ? 'tab' : 'tabs'}` : 'No duplicate tabs');
+    notify(extra.length ? L`Closed ${extra.length} duplicate ${extra.length === 1 ? 'tab' : 'tabs'}` : L('No duplicate tabs'));
   },
   playback: async ({ rate }) => {
     const tab = tabs.get(active);
     if (!tab || blank(tab) || ![1, 1.25, 1.5, 1.75, 2].includes(rate)) return;
     const n = await tab.wc.executeJavaScript(`[...document.querySelectorAll('video, audio')].map((v) => (v.playbackRate = ${rate})).length`, true).catch(() => 0);
-    notify(n ? `Playing at ${rate}×` : 'There is no video on this page');
+    notify(n ? L`Playing at ${rate}×` : L('There is no video on this page'));
   },
   pdf: async () => {
     const tab = tabs.get(active);
@@ -1102,9 +1108,9 @@ const commands = {
       let path = join(DOWNLOADS, `${name}.pdf`);
       for (let i = 2; existsSync(path); i++) path = join(DOWNLOADS, `${name} ${i}.pdf`);
       writeFileSync(path, await tab.wc.printToPDF({ printBackground: true, preferCSSPageSize: true }));
-      notify('Saved as PDF', path);
+      notify(L('Saved as PDF'), path);
     } catch (e) {
-      notify(`The PDF was not saved: ${e.message}`);
+      notify(L`The PDF was not saved: ${e.message}`);
     }
   },
   sync: () => sync.view(),
@@ -1125,7 +1131,7 @@ const commands = {
   tool: async ({ name }) => {
     const tab = tabs.get(active);
     if (!Object.hasOwn(pageTools, name)) return;
-    if (!tab || tab.owner || !/^https?:/.test(tab.wc.getURL())) return { error: 'Open a page first.' };
+    if (!tab || tab.owner || !/^https?:/.test(tab.wc.getURL())) return { error: L('Open a page first.') };
     return Promise.resolve(pageTools[name](tab, { win, notify })).then(() => ({}), (e) => ({ error: e.message }));
   },
   reopen: () => reopen(),
@@ -1134,6 +1140,7 @@ const commands = {
   importBookmarks: ({ name }) => importBookmarks(name, addBookmarks).then(notify),
   settings: async () => ({
     theme: nativeTheme.themeSource,
+    lang: settings.get().lang ?? 'system',
     engine: engine(),
     restore: settings.get().restore !== false,
     separate: separate(),
@@ -1151,10 +1158,18 @@ const commands = {
     update: updater.state()?.version ?? null
   }),
   setting: async ({ name, value }) => {
-    const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], sleep: [0, 5, 10, 30, 60], pauseMedia: [true, false] };
+    const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], lang: ['system', 'en', 'vi'], sleep: [0, 5, 10, 30, 60], pauseMedia: [true, false] };
     if (!allowed[name]?.includes(value)) return;
     settings.set({ ...settings.get(), [name]: value });
     if (name === 'theme') nativeTheme.themeSource = value;
+    if (name === 'lang') {
+      const before = globalThis.pairLang;
+      speak();
+      if (before !== globalThis.pairLang) {
+        chrome.webContents.once('did-finish-load', () => setTimeout(() => chrome.webContents.send('panel', 'settings'), 150));
+        loadShell();
+      }
+    }
     push();
   },
   downloadsTo: async () => {
@@ -1170,8 +1185,8 @@ const commands = {
     const tab = tabs.get(active);
     if (!tab || blank(tab)) return;
     const now = await tab.wc.executeJavaScript(`(async () => { if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return 'off'; } const v = [...document.querySelectorAll('video')].filter((x) => x.readyState > 1).sort((a, b) => b.clientWidth - a.clientWidth)[0]; if (!v) return 'none'; v.disablePictureInPicture = false; await v.requestPictureInPicture(); return 'on'; })()`, true).catch((e) => e.message);
-    if (now === 'none') notify('There is no video on this page');
-    else if (!['on', 'off'].includes(now)) notify(`Picture in picture did not start: ${now}`);
+    if (now === 'none') notify(L('There is no video on this page'));
+    else if (!['on', 'off'].includes(now)) notify(L`Picture in picture did not start: ${now}`);
     tab.floating = now === 'on';
     push();
   },
@@ -1246,19 +1261,19 @@ const commands = {
   },
   react: async () => {
     const tab = tabs.get(active);
-    if (!tab || blank(tab) || tab.owner) return { error: 'Open a page first.' };
+    if (!tab || blank(tab) || tab.owner) return { error: L('Open a page first.') };
     return openReact(tab, { show: process.env.PAIR_HIDDEN !== '1' }).then(() => ({}), (e) => ({ error: e.message }));
   },
   record: async () => {
     const tab = tabs.get(active);
-    if (!tab || blank(tab) || tab.owner) return { error: 'Open a page first.' };
+    if (!tab || blank(tab) || tab.owner) return { error: L('Open a page first.') };
     if (!tab.steps) {
       await tab.record(true);
       tab.wc.focus();
       return {};
     }
     const { steps, from } = await tab.record(false);
-    if (!steps.length) return { error: 'Nothing was recorded.' };
+    if (!steps.length) return { error: L('Nothing was recorded.') };
     addPick(tab, { kind: 'steps', url: from, steps });
     push();
     return {};
@@ -1266,14 +1281,14 @@ const commands = {
   replay: async ({ id }) => {
     const p = picks.find((x) => x.id === id);
     const tab = tabs.get(active);
-    if (!p?.steps || !tab || tab.owner) return { error: 'Open a page first.' };
+    if (!p?.steps || !tab || tab.owner) return { error: L('Open a page first.') };
     if (tab.wc.getURL() !== p.url) await tab.open(p.url);
     const r = await tab.act(p.steps.filter((s) => s.value !== '[hidden]'), { timeout: 15_000 });
-    return r.ok ? { done: r.done } : { error: `Step ${r.failed.step} did not work: ${r.failed.error}` };
+    return r.ok ? { done: r.done } : { error: L`Step ${r.failed.step} did not work: ${r.failed.error}` };
   },
   snap: async () => {
     const tab = tabs.get(active);
-    if (!tab || blank(tab)) return { error: 'Open a page first.' };
+    if (!tab || blank(tab)) return { error: L('Open a page first.') };
     const file = await tab.shot({ name: 'sketch' });
     const src = `data:image/png;base64,${readFileSync(file).toString('base64')}`;
     rmSync(file);
@@ -1285,7 +1300,7 @@ const commands = {
     const path = join(action === 'send' ? SHOTS : DOWNLOADS, `sketch-${new Date().toISOString().replace(/[:.]/g, '-')}.png`);
     mkdirSync(join(path, '..'), { recursive: true });
     writeFileSync(path, image);
-    if (action !== 'send') return notify('Picture saved', path);
+    if (action !== 'send') return notify(L('Picture saved'), path);
     const tab = tabs.get(active);
     forAgent(addPick(tab, { kind: 'sketch', url: tab?.wc.getURL() ?? '', shot: path, note, state: 'sent' }));
     push();
@@ -1320,7 +1335,7 @@ const commands = {
       const next = await updater.check();
       return { version: next?.version ?? null };
     } catch (e) {
-      return { error: `Could not check for updates: ${e.message}` };
+      return { error: L`Could not check for updates: ${e.message}` };
     }
   },
   copyConnect: ({ kind = 'message' } = {}) => Object.hasOwn(connect, kind) && clipboard.writeText(connect[kind]),
@@ -1605,6 +1620,7 @@ process.on('uncaughtException', (e) => {
 });
 
 app.whenReady().then(() => {
+  speak();
   mkdirSync(HOME, { recursive: true });
   nativeTheme.themeSource = settings.get().theme ?? 'system';
   if (settings.get().downloads && existsSync(settings.get().downloads)) useDownloads(settings.get().downloads);
@@ -1642,7 +1658,7 @@ app.whenReady().then(() => {
     fillWindow();
   });
   area = { x: 0, y: 84, width: 1320, height: 916 };
-  chrome.webContents.loadFile(join(UI, 'index.html'));
+  loadShell();
   chrome.webContents.on('will-navigate', (e) => e.preventDefault());
   chrome.webContents.on('before-input-event', (e, input) => {
     if (isShortcut(input)) e.preventDefault();

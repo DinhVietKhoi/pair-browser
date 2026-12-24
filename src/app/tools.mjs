@@ -1,3 +1,4 @@
+import '../ui/lang.js';
 import { app, clipboard, dialog, shell } from 'electron';
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -34,16 +35,16 @@ export const browsersHere = async () => {
 };
 
 export async function importBookmarks(name, addBookmarks) {
-  if (!Object.hasOwn(BROWSERS, name)) return 'Unknown browser';
+  if (!Object.hasOwn(BROWSERS, name)) return L('Unknown browser');
   const list = await bookmarksOf(name);
-  return list.length ? `${addBookmarks(list)} bookmarks added from ${name}` : `No bookmarks found in ${name}`;
+  return list.length ? L`${addBookmarks(list)} bookmarks added from ${name}` : L`No bookmarks found in ${name}`;
 }
 
 export const pageTools = {
   fullShot: async (page, { notify }) => {
     const path = join(app.getPath('downloads'), `page-${new Date().toISOString().replace(/[:.]/g, '-')}.png`);
     await page.shot({ path, full: true, trusted: true });
-    notify('Screenshot saved', path);
+    notify(L('Screenshot saved'), path);
   },
   print: (page) => page.wc.print(),
   color: async (page, { notify }) => {
@@ -51,12 +52,12 @@ export const pageTools = {
     const color = await page.wc.executeJavaScript(`new EyeDropper().open().then((r) => r.sRGBHex, () => null)`, true);
     if (!color) return;
     clipboard.writeText(color);
-    notify(`Copied ${color}`);
+    notify(L`Copied ${color}`);
   },
   fresh: (page) => page.wc.reloadIgnoringCache(),
   forgetSite: async (page, { win }) => {
     const { origin, host } = new URL(page.wc.getURL());
-    const { response } = await dialog.showMessageBox(win, { type: 'question', message: `Clear cookies, storage and cache of ${host}?`, detail: 'You will be signed out of this site in this profile.', buttons: ['Clear', 'Cancel'], defaultId: 1, cancelId: 1 });
+    const { response } = await dialog.showMessageBox(win, { type: 'question', message: L`Clear cookies, storage and cache of ${host}?`, detail: L('You will be signed out of this site in this profile.'), buttons: [L('Clear'), L('Cancel')], defaultId: 1, cancelId: 1 });
     if (response) return;
     await page.wc.session.clearData({ origins: [origin] });
     page.wc.reload();

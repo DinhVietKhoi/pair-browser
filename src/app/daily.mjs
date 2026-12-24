@@ -1,3 +1,4 @@
+import '../ui/lang.js';
 import { cleanUrl } from './find.mjs';
 import { withoutSecrets } from './policy.mjs';
 import { app, clipboard, dialog, Menu, shell, systemPreferences } from 'electron';
@@ -69,8 +70,8 @@ export const sets = store('tab-sets', []);
 export const listSets = () => sets.get();
 export function saveSet(name, tabs) {
   const label = String(name ?? '').trim().slice(0, 60);
-  if (!label) return { error: 'Give it a name.' };
-  if (!tabs.length) return { error: 'There are no open pages to save.' };
+  if (!label) return { error: L('Give it a name.') };
+  if (!tabs.length) return { error: L('There are no open pages to save.') };
   sets.set([...sets.get().filter((s) => s.label !== label), { label, tabs }]);
   return {};
 }
@@ -123,7 +124,7 @@ export function addBookmarks(list) {
   return fresh.length;
 }
 export async function clearHistory(win) {
-  const { response } = await dialog.showMessageBox(win, { type: 'question', message: 'Clear browsing history?', detail: 'Bookmarks, sign-ins and open tabs are kept.', buttons: ['Clear', 'Cancel'], defaultId: 1, cancelId: 1 });
+  const { response } = await dialog.showMessageBox(win, { type: 'question', message: L('Clear browsing history?'), detail: L('Bookmarks, sign-ins and open tabs are kept.'), buttons: [L('Clear'), L('Cancel')], defaultId: 1, cancelId: 1 });
   if (response === 0) history.set({});
 }
 
@@ -138,7 +139,7 @@ export async function mayUse(win, page, permission, details) {
   let answer = permissions.get()[key];
   if (answer === undefined) {
     const target = permission === 'openExternal' ? `\n${details.externalURL}` : '';
-    const { response, checkboxChecked } = await dialog.showMessageBox(win, { type: 'question', message: `${origin} wants to ${ASK[permission]}.`, detail: target.trim(), buttons: ['Allow', 'Block'], defaultId: 1, cancelId: 1, checkboxLabel: 'Remember for this site', checkboxChecked: permission !== 'openExternal' });
+    const { response, checkboxChecked } = await dialog.showMessageBox(win, { type: 'question', message: L`${origin} wants to ${L(ASK[permission])}.`, detail: target.trim(), buttons: [L('Allow'), L('Block')], defaultId: 1, cancelId: 1, checkboxLabel: L('Remember for this site'), checkboxChecked: permission !== 'openExternal' });
     answer = response === 0;
     if (checkboxChecked) permissions.set({ ...permissions.get(), [key]: answer });
   }
@@ -156,10 +157,10 @@ export function handleDownloads(session, own, notify) {
     item.setSavePath(path);
     const entry = { name: `${name}${ext}`, path, state: 'running', at: Date.now(), size: item.getTotalBytes(), from: hostOf(item.getURL()) };
     if (own) downloads.push(entry);
-    notify(`Downloading ${name}${ext}`);
+    notify(L`Downloading ${name}${ext}`);
     item.once('done', (_ev, state) => {
       Object.assign(entry, { state, size: item.getReceivedBytes() });
-      notify(state === 'completed' ? `Saved ${name}${ext}` : `Download failed: ${name}${ext}`, state === 'completed' ? path : null);
+      notify(state === 'completed' ? L`Saved ${name}${ext}` : L`Download failed: ${name}${ext}`, state === 'completed' ? path : null);
     });
   });
 }
@@ -167,12 +168,12 @@ export function handleDownloads(session, own, notify) {
 export function contextMenu(wc, p, { openTab, inspect, onEdit, search }) {
   const items = [];
   const group = (...list) => list.length && items.push(...(items.length ? [{ type: 'separator' }] : []), ...list);
-  if (/^https?:/.test(p.linkURL)) group({ label: 'Open Link in New Tab', click: () => openTab(p.linkURL) }, { label: 'Copy Link', click: () => clipboard.writeText(p.linkURL) }, ...(cleanUrl(p.linkURL) === p.linkURL ? [] : [{ label: 'Copy Link Without Tracking', click: () => clipboard.writeText(cleanUrl(p.linkURL)) }]));
-  if (p.mediaType === 'image') group({ label: 'Save Image', click: () => wc.downloadURL(p.srcURL) }, { label: 'Copy Image', click: () => wc.copyImageAt(p.x, p.y) });
+  if (/^https?:/.test(p.linkURL)) group({ label: L('Open Link in New Tab'), click: () => openTab(p.linkURL) }, { label: L('Copy Link'), click: () => clipboard.writeText(p.linkURL) }, ...(cleanUrl(p.linkURL) === p.linkURL ? [] : [{ label: L('Copy Link Without Tracking'), click: () => clipboard.writeText(cleanUrl(p.linkURL)) }]));
+  if (p.mediaType === 'image') group({ label: L('Save Image'), click: () => wc.downloadURL(p.srcURL) }, { label: L('Copy Image'), click: () => wc.copyImageAt(p.x, p.y) });
   if (p.misspelledWord) group(...p.dictionarySuggestions.slice(0, 4).map((w) => ({ label: w, click: () => { onEdit(); wc.replaceMisspelling(w); } })));
-  if (p.isEditable) group({ label: 'Cut', enabled: p.editFlags.canCut, click: () => { onEdit(); wc.cut(); } }, { label: 'Copy', enabled: p.editFlags.canCopy, click: () => wc.copy() }, { label: 'Paste', enabled: p.editFlags.canPaste, click: () => { onEdit(); wc.paste(); } });
-  else if (p.selectionText.trim()) group({ label: 'Copy', click: () => wc.copy() }, { label: `Search ${search.name}`, click: () => openTab(search.url(p.selectionText.trim())) });
-  if (!items.length) group({ label: 'Back', enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() }, { label: 'Forward', enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() }, { label: 'Reload', click: () => wc.reload() }, { label: 'Open in System Browser', click: () => /^https?:/.test(wc.getURL()) && shell.openExternal(wc.getURL()) });
-  group({ label: 'Inspect Element', click: inspect });
+  if (p.isEditable) group({ label: L('Cut'), enabled: p.editFlags.canCut, click: () => { onEdit(); wc.cut(); } }, { label: L('Copy'), enabled: p.editFlags.canCopy, click: () => wc.copy() }, { label: L('Paste'), enabled: p.editFlags.canPaste, click: () => { onEdit(); wc.paste(); } });
+  else if (p.selectionText.trim()) group({ label: L('Copy'), click: () => wc.copy() }, { label: L`Search ${search.name}`, click: () => openTab(search.url(p.selectionText.trim())) });
+  if (!items.length) group({ label: L('Back'), enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() }, { label: L('Forward'), enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() }, { label: L('Reload'), click: () => wc.reload() }, { label: L('Open in System Browser'), click: () => /^https?:/.test(wc.getURL()) && shell.openExternal(wc.getURL()) });
+  group({ label: L('Inspect Element'), click: inspect });
   Menu.buildFromTemplate(items).popup();
 }

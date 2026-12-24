@@ -1,4 +1,11 @@
 const $ = (id) => document.getElementById(id);
+globalThis.pairLang = new URLSearchParams(location.search).get('lang') ?? 'en';
+document.documentElement.lang = globalThis.pairLang;
+if (globalThis.pairLang !== 'en') {
+  for (const el of document.querySelectorAll('[title], [aria-label], [placeholder]')) for (const name of ['title', 'aria-label', 'placeholder']) if (el.hasAttribute(name)) el.setAttribute(name, L(el.getAttribute(name)));
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) texts.currentNode.data = texts.currentNode.data.replace(/\S(?:.*\S)?/, (text) => L(text));
+}
 const cmd = (name, args) => window.pair.cmd(name, args);
 let state = null;
 let pane = 'picks';
@@ -21,7 +28,7 @@ function h(tag, props = {}, ...children) {
 }
 const toast = (text, path) => {
   toast.path = path;
-  $('toast').textContent = path ? `${text}. Click to show.` : text;
+  $('toast').textContent = path ? L`${text}. Click to show.` : text;
   const spot = document.body.classList.contains('web') || document.body.classList.contains('grid') ? $('address').getBoundingClientRect() : null;
   Object.assign($('toast').style, spot ? { left: `${spot.x}px`, top: `${spot.y}px`, width: `${spot.width}px`, height: `${spot.height}px`, right: 'auto', bottom: 'auto' } : { left: '', top: '', width: '', height: '', right: '', bottom: '' });
   $('toast').classList.add('on');
@@ -93,18 +100,18 @@ const hostOf = (url) => {
   }
 };
 const face = (p) => (p.icon ? h('img', { class: 'fav', src: p.icon, alt: '' }) : h('span', { class: 'letter', 'aria-hidden': 'true' }, hostOf(p.url).slice(0, 1).toUpperCase()));
-const tile = (drop) => (p) => h('div', { class: 'tile', title: p.url }, h('button', { class: 'open', onclick: () => cmd('go', { url: p.url }) }, face(p), h('span', {}, h('b', {}, p.title || hostOf(p.url)), h('span', { class: 'dim' }, hostOf(p.url)))), h('button', { class: 'shut', 'aria-label': `Remove ${p.title}`, title: 'Remove', onclick: () => cmd(drop, { url: p.url }) }, '×'));
+const tile = (drop) => (p) => h('div', { class: 'tile', title: p.url }, h('button', { class: 'open', onclick: () => cmd('go', { url: p.url }) }, face(p), h('span', {}, h('b', {}, p.title || hostOf(p.url)), h('span', { class: 'dim' }, hostOf(p.url)))), h('button', { class: 'shut', 'aria-label': L`Remove ${p.title}`, title: L('Remove'), onclick: () => cmd(drop, { url: p.url }) }, '×'));
 
 const folded = new Map();
 const isFolded = (g, size) => folded.get(g) ?? size > 3;
 
 function drawTab(t) {
-  const mark = t.icon && !t.agent && !t.loading ? h('img', { class: 'fav', src: t.icon, alt: '', title: t.asleep ? 'Asleep, click to load' : t.label }) : h('span', { class: `who${t.agent ? ' agent' : ''}${t.loading ? ' busy' : ''}`, title: t.asleep ? 'Asleep, click to load' : t.label });
+  const mark = t.icon && !t.agent && !t.loading ? h('img', { class: 'fav', src: t.icon, alt: '', title: t.asleep ? L('Asleep, click to load') : t.label }) : h('span', { class: `who${t.agent ? ' agent' : ''}${t.loading ? ' busy' : ''}`, title: t.asleep ? L('Asleep, click to load') : t.label });
   const el = h('div', { class: `tab${t.id === state.active ? ' on' : ''}${t.asleep ? ' asleep' : ''}${t.pinned ? ' pinned' : ''}${state.grid?.includes(t.id) ? ' shown' : ''}`, oncontextmenu: (e) => { e.preventDefault(); cmd('tabMenu', { id: t.id }); }, onauxclick: (e) => e.button === 1 && cmd('close', { id: t.id }), onpointerdown: (e) => startDrag(e, el, t) },
     mark,
-    h('button', { class: 'name', role: 'tab', 'aria-selected': String(t.id === state.active), title: `${t.title}\n${t.label}\n${window.pair.mac ? '⌘' : 'Ctrl'}-click to add to the grid`, onclick: (e) => !swallow && cmd(e.metaKey || e.ctrlKey ? 'gridToggle' : 'activate', { id: t.id }) }, t.url ? t.title || t.url : 'New tab'),
-    t.sound && h('button', { class: 'shut', 'aria-label': t.sound === 'on' ? 'Mute tab' : 'Unmute tab', title: t.sound === 'on' ? 'Mute tab' : 'Unmute tab', onclick: () => cmd('mute', { id: t.id }) }, t.sound === 'on' ? '♪' : '♪̸'),
-    h('button', { class: 'shut', 'aria-label': 'Close tab', onclick: () => cmd('close', { id: t.id }) }, '×'));
+    h('button', { class: 'name', role: 'tab', 'aria-selected': String(t.id === state.active), title: L`${t.title}\n${t.label}\n${window.pair.mac ? '⌘' : 'Ctrl'}-click to add to the grid`, onclick: (e) => !swallow && cmd(e.metaKey || e.ctrlKey ? 'gridToggle' : 'activate', { id: t.id }) }, t.url ? t.title || t.url : L('New tab')),
+    t.sound && h('button', { class: 'shut', 'aria-label': t.sound === 'on' ? L('Mute tab') : L('Unmute tab'), title: t.sound === 'on' ? L('Mute tab') : L('Unmute tab'), onclick: () => cmd('mute', { id: t.id }) }, t.sound === 'on' ? '♪' : '♪̸'),
+    h('button', { class: 'shut', 'aria-label': L('Close tab'), onclick: () => cmd('close', { id: t.id }) }, '×'));
   if (t.color) el.style.setProperty('--tint', t.color);
   el.classList.toggle('mixed', !!t.color && new Set(state.tabs.filter((x) => !x.agent).map((x) => x.label)).size > 1);
   return el;
@@ -117,13 +124,13 @@ function drawTabs() {
     const groups = Map.groupBy(state.tabs.filter((t) => t.agent), (t) => t.group);
     return [
       ...state.tabs.filter((t) => !t.agent && !(people && t.profile)).map(drawTab),
-      !people && h('button', { class: 'add', 'aria-label': 'New tab', title: window.pair.mac ? '⌘T' : 'Ctrl+T', onclick: () => cmd('new', {}) }, '+'),
+      !people && h('button', { class: 'add', 'aria-label': L('New tab'), title: window.pair.mac ? '⌘T' : 'Ctrl+T', onclick: () => cmd('new', {}) }, '+'),
       ...[...groups].map(([g, list]) => {
         const shut = isFolded(g, list.length);
         const bad = list.filter((t) => t.errors).length;
         return h('div', { class: 'team' },
-          h('button', { class: 'chip', 'aria-expanded': String(!shut), title: shut ? 'Show these tabs' : 'Fold these tabs', onclick: () => { folded.set(g, !shut); drawTabs(); } }, `${list[0].agent} ${list.length}`, bad > 0 && h('span', { class: 'n bad' }, `${bad} with errors`)),
-          h('button', { class: 'chip', title: 'Watch all of them side by side', onclick: () => cmd('grid', { ids: list.map((t) => t.id) }) }, 'Watch'),
+          h('button', { class: 'chip', 'aria-expanded': String(!shut), title: shut ? L('Show these tabs') : L('Fold these tabs'), onclick: () => { folded.set(g, !shut); drawTabs(); } }, `${list[0].agent} ${list.length}`, bad > 0 && h('span', { class: 'n bad' }, L`${bad} with errors`)),
+          h('button', { class: 'chip', title: L('Watch all of them side by side'), onclick: () => cmd('grid', { ids: list.map((t) => t.id) }) }, L('Watch')),
           ...list.filter((t) => !shut || t.id === state.active).map(drawTab));
       })
     ];
@@ -138,14 +145,14 @@ const fresh = (t) =>
     const url = e.currentTarget.querySelector('input').value.trim();
     if (url) cmd('activate', { id: t.id }).then(() => cmd('go', { url }));
   } },
-    h('input', { 'aria-label': `Search or open as ${t.label}`, placeholder: `Search or open an address as ${t.label}`, spellcheck: 'false', autocomplete: 'off', onfocus: () => state.active !== t.id && cmd('activate', { id: t.id }) }),
+    h('input', { 'aria-label': L`Search or open as ${t.label}`, placeholder: L`Search or open an address as ${t.label}`, spellcheck: 'false', autocomplete: 'off', onfocus: () => state.active !== t.id && cmd('activate', { id: t.id }) }),
     h('div', { class: 'often' }, [...new Map([...state.bookmarks, ...state.recent].map((p) => [p.url, p])).values()].slice(0, 6).map((p) => h('button', { type: 'button', title: p.url, onclick: () => cmd('activate', { id: t.id }).then(() => cmd('go', { url: p.url })) }, face(p), h('span', {}, p.title || hostOf(p.url))))));
 
 const still = (t) =>
-  h('button', { class: 'still', 'aria-label': `Use ${t.title || hostOf(t.url)}`, onclick: () => cmd('activate', { id: t.id }) },
+  h('button', { class: 'still', 'aria-label': L`Use ${t.title || hostOf(t.url)}`, onclick: () => cmd('activate', { id: t.id }) },
     h('img', { alt: '', src: thumbs.get(t.id) ?? 'data:,' }),
-    !thumbs.has(t.id) && h('span', { class: 'nap' }, face(t), h('b', {}, t.title || hostOf(t.url)), h('span', { class: 'dim' }, 'Asleep, click to open')),
-    h('span', { class: 'pill' }, t.asleep ? 'Asleep' : 'Paused view'));
+    !thumbs.has(t.id) && h('span', { class: 'nap' }, face(t), h('b', {}, t.title || hostOf(t.url)), h('span', { class: 'dim' }, L('Asleep, click to open'))),
+    thumbs.has(t.id) && h('span', { class: 'pill' }, t.asleep ? L('Asleep') : L('Paused view')));
 
 function drawGrid() {
   $('grid').hidden = !state.grid;
@@ -170,19 +177,19 @@ function drawGrid() {
   const strip = (t) => {
     const p = state.profiles.find((x) => x.id === t.profile);
     return h('header', { class: 'who-row' }, portrait(p), h('b', {}, p.label),
-      h('div', { class: 'mates', role: 'tablist', 'aria-label': `Tabs of ${p.label}` }, mates(t).map((x) => h('div', { class: `mate${x.id === t.id ? ' on' : ''}` },
-        h('button', { role: 'tab', 'aria-selected': String(x.id === t.id), title: x.title || x.url || 'New tab', onclick: () => cmd('activate', { id: x.id }), onauxclick: (e) => e.button === 1 && cmd('close', { id: x.id }) }, x.url && face(x), h('span', {}, x.url ? x.title || hostOf(x.url) : 'New tab')),
-        x.id === t.id && h('button', { class: 'shut', 'aria-label': `Close ${x.title || 'tab'}`, title: 'Close tab', onclick: () => cmd('close', { id: x.id }) }, '×')))),
-      h('button', { class: 'shut', 'aria-label': `New tab as ${p.label}`, title: `New tab as ${p.label}`, onclick: () => cmd('new', { profile: p.id }) }, '+'),
-      h('button', { class: 'quiet', title: 'Leave the grid and show only this tab', onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, 'Open'));
+      h('div', { class: 'mates', role: 'tablist', 'aria-label': L`Tabs of ${p.label}` }, mates(t).map((x) => h('div', { class: `mate${x.id === t.id ? ' on' : ''}` },
+        h('button', { role: 'tab', 'aria-selected': String(x.id === t.id), title: x.title || x.url || L('New tab'), onclick: () => cmd('activate', { id: x.id }), onauxclick: (e) => e.button === 1 && cmd('close', { id: x.id }) }, x.url && face(x), h('span', {}, x.url ? x.title || hostOf(x.url) : L('New tab'))),
+        x.id === t.id && h('button', { class: 'shut', 'aria-label': L`Close ${x.title || 'tab'}`, title: L('Close tab'), onclick: () => cmd('close', { id: x.id }) }, '×')))),
+      h('button', { class: 'shut', 'aria-label': L`New tab as ${p.label}`, title: L`New tab as ${p.label}`, onclick: () => cmd('new', { profile: p.id }) }, '+'),
+      h('button', { class: 'quiet', title: L('Leave the grid and show only this tab'), onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, L('Open')));
   };
-  render($('grid'), [state.active, state.gridBy, people && [state.profiles.map((p) => [p.id, p.label, p.color, p.account?.photo]), state.tabs.map((t) => [t.id, t.title, t.url, t.profile, t.icon])], list.map((t) => [t.id, t.title, t.label, t.errors, t.failed, t.agent, t.url, t.size, t.still, t.asleep, t.keep])], () =>
+  render($('grid'), [state.active, state.gridBy, people && [state.profiles.map((p) => [p.id, p.label, p.color, p.account?.photo]), state.tabs.map((t) => [t.id, t.title, t.url, t.profile, t.icon])], list.map((t) => [t.id, t.title, t.label, t.errors, t.failed, t.agent, t.url, t.size, t.still, t.asleep, t.keep, thumbs.has(t.id)])], () =>
     list.map((t) => {
       const el = h('section', { class: `cell${t.id === state.active ? ' on' : ''}`, 'data-id': t.id },
-        people && t.profile ? strip(t) : h('header', {}, h('i', {}), h('b', { title: t.url }, t.title || 'New tab'), h('span', { class: t.size ? 'dim size' : 'dim' }, t.size ? `${t.size} px` : t.agent ? `${t.agent}, ${t.label}` : t.label), t.errors > 0 && h('span', { class: 'pill bad' }, `${t.errors} ${t.errors === 1 ? 'error' : 'errors'}`),
-          h('button', { class: 'quiet push', onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, 'Open'),
-          h('button', { class: 'shut', 'aria-label': 'Remove from grid', title: 'Remove from grid', onclick: () => cmd('gridToggle', { id: t.id }) }, '×')),
-        h('div', { class: `view${t.url && !t.failed && !t.live && !t.asleep && !t.still ? ' page' : ''}` }, t.failed ? h('p', { class: 'dim' }, 'This page did not load.') : !t.url ? fresh(t) : t.still || t.asleep ? still(t) : t.live ? h('img', { alt: `Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
+        people && t.profile ? strip(t) : h('header', {}, h('i', {}), h('b', { title: t.url }, t.title || L('New tab')), h('span', { class: t.size ? 'dim size' : 'dim' }, t.size ? `${t.size} px` : t.agent ? `${t.agent}, ${t.label}` : t.label), t.errors > 0 && h('span', { class: 'pill bad' }, `${t.errors} ${t.errors === 1 ? L('error') : L('errors')}`),
+          h('button', { class: 'quiet push', onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, L('Open')),
+          h('button', { class: 'shut', 'aria-label': L('Remove from grid'), title: L('Remove from grid'), onclick: () => cmd('gridToggle', { id: t.id }) }, '×')),
+        h('div', { class: `view${t.url && !t.failed && !t.live && !t.asleep && !t.still ? ' page' : ''}` }, t.failed ? h('p', { class: 'dim' }, L('This page did not load.')) : !t.url ? fresh(t) : t.still || t.asleep ? still(t) : t.live ? h('img', { alt: L`Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
       if (t.color) el.style.setProperty('--tint', t.color);
       return el;
     }));
@@ -254,48 +261,48 @@ const actions = () => {
   const key = (mac, other) => (window.pair.mac ? mac : other);
   const list = {
     'This page': web ? [
-      ['Desktop, tablet and phone side by side', 'sizes'],
-      ['Show an element to the agent', 'pick', {}, key('⌘⇧E', 'Ctrl+Shift+E')],
-      [state.recording === null ? 'Record what I do as steps' : 'Stop recording', 'record'],
-      ['Draw on a screenshot', () => showSketch(), null, key('⌘⇧S', 'Ctrl+Shift+S')],
-      ['React components and profiler', 'react'],
-      ['Reading view', 'reader'],
-      ['Translate with Google', 'translate'],
-      ['Picture in picture', 'pip'],
-      ['Toggle light / dark', 'theme'],
-      ['Copy link without tracking', 'copyClean'],
-      ['Save as PDF', 'pdf'],
-      [state.starred ? 'Remove bookmark' : 'Add bookmark', 'bookmark', {}, key('⌘D', 'Ctrl+D')]
+      [L('Desktop, tablet and phone side by side'), 'sizes'],
+      [L('Show an element to the agent'), 'pick', {}, key('⌘⇧E', 'Ctrl+Shift+E')],
+      [state.recording === null ? L('Record what I do as steps') : L('Stop recording'), 'record'],
+      [L('Draw on a screenshot'), () => showSketch(), null, key('⌘⇧S', 'Ctrl+Shift+S')],
+      [L('React components and profiler'), 'react'],
+      [L('Reading view'), 'reader'],
+      [L('Translate with Google'), 'translate'],
+      [L('Picture in picture'), 'pip'],
+      [L('Toggle light / dark'), 'theme'],
+      [L('Copy link without tracking'), 'copyClean'],
+      [L('Save as PDF'), 'pdf'],
+      [state.starred ? L('Remove bookmark') : L('Add bookmark'), 'bookmark', {}, key('⌘D', 'Ctrl+D')]
     ] : [],
     'Open as': web ? state.profiles.filter((p) => p.id !== state.profile).map((p) => [p.label, 'openAs', { profile: p.id }]) : [],
     'Open on': web ? places().filter((p) => originOf(p.url) !== originOf(tab.url)).map((p) => [p.label, 'openOn', { url: p.url }]) : [],
-    Network: web ? [state.speed && ['Normal', 'speed', { speed: null }], ['Slow', 'speed', { speed: 'slow' }], ['Average mobile', 'speed', { speed: 'fast' }], ['Offline', 'speed', { speed: 'offline' }]] : [],
+    Network: web ? [state.speed && [L('Normal'), 'speed', { speed: null }], [L('Slow'), 'speed', { speed: 'slow' }], [L('Average mobile'), 'speed', { speed: 'fast' }], [L('Offline'), 'speed', { speed: 'offline' }]] : [],
     'Video speed': web ? [1, 1.25, 1.5, 1.75, 2].map((rate) => [`${rate}×`, 'playback', { rate }]) : [],
     'Search with': state.engines.filter((e) => e.id !== state.engine).map((e) => [e.name, 'engine', { id: e.id }]),
     Tabs: [
-      [state.grid ? 'Leave the grid' : 'Show side by side', 'grid', {}, key('⌘⇧G', 'Ctrl+Shift+G')],
-      state.profiles.length > 1 && ['Show profiles side by side', 'grid', { by: 'profiles' }],
-      ['New private tab', 'privateTab', {}, key('⌘⇧N', 'Ctrl+Shift+N')],
-      [tab?.pinned ? 'Unpin this tab' : 'Pin this tab', 'pin'],
-      ['Put background tabs to sleep', 'sleepNow'],
-      [state.light ? 'Turn off the light grid' : 'Turn on the light grid', 'light'],
-      tab?.url && !tab.agent && [tab.keep ? 'Let this tab sleep' : 'Keep this tab running in the background', 'keep'],
-      ['Close duplicate tabs', 'tidy'],
-      ['Saved tab sets', () => showSets()]
+      [state.grid ? L('Leave the grid') : L('Show side by side'), 'grid', {}, key('⌘⇧G', 'Ctrl+Shift+G')],
+      state.profiles.length > 1 && [L('Show profiles side by side'), 'grid', { by: 'profiles' }],
+      [L('New private tab'), 'privateTab', {}, key('⌘⇧N', 'Ctrl+Shift+N')],
+      [tab?.pinned ? L('Unpin this tab') : L('Pin this tab'), 'pin'],
+      [L('Put background tabs to sleep'), 'sleepNow'],
+      [state.light ? L('Turn off the light grid') : L('Turn on the light grid'), 'light'],
+      tab?.url && !tab.agent && [tab.keep ? L('Let this tab sleep') : L('Keep this tab running in the background'), 'keep'],
+      [L('Close duplicate tabs'), 'tidy'],
+      [L('Saved tab sets'), () => showSets()]
     ],
     Manage: [
-      ['Settings', () => showSettings(), null, key('⌘,', 'Ctrl+,')],
-      ['Sync between computers', () => showSync()],
-      ['Profiles', () => showProfiles()],
-      ['Environments', () => showPlaces()],
-      ['Saved passwords', () => showLogins()],
-      ['History', () => showHistory(), null, key('⌘Y', 'Ctrl+H')],
-      ['Downloads', () => showDownloads(), null, key('⌘J', 'Ctrl+J')],
-      state.canSignIn && ['Sign in as a test account', () => showSignIn()],
-      ['Connect a coding agent', () => showSettings('Agents')]
+      [L('Settings'), () => showSettings(), null, key('⌘,', 'Ctrl+,')],
+      [L('Sync between computers'), () => showSync()],
+      [L('Profiles'), () => showProfiles()],
+      [L('Environments'), () => showPlaces()],
+      [L('Saved passwords'), () => showLogins()],
+      [L('History'), () => showHistory(), null, key('⌘Y', 'Ctrl+H')],
+      [L('Downloads'), () => showDownloads(), null, key('⌘J', 'Ctrl+J')],
+      state.canSignIn && [L('Sign in as a test account'), () => showSignIn()],
+      [L('Connect a coding agent'), () => showSettings('Agents')]
     ]
   };
-  return Object.entries(list).flatMap(([kind, rows]) => rows.filter(Boolean).map(([title, run, args, sub]) => ({ kind, title, sub, run: typeof run === 'function' ? run : () => cmd(run, args ?? {}).then((r) => r?.error && toast(r.error)) })));
+  return Object.entries(list).flatMap(([kind, rows]) => rows.filter(Boolean).map(([title, run, args, sub]) => ({ kind: L(kind), title, sub, run: typeof run === 'function' ? run : () => cmd(run, args ?? {}).then((r) => r?.error && toast(r.error)) })));
 };
 const originOf = (url) => {
   try {
@@ -323,12 +330,12 @@ async function suggestFor(text) {
   else {
     const [found, extra] = await Promise.all([cmd('suggest', { text: q }), cmd('assist', { text: q })]);
     if (turn !== suggestFor.turn) return;
-    const sites = extra.sites.map((s) => ({ kind: 'Search on', title: s.title, sub: s.site, fill: s.fill, run: () => go(s.url) }));
+    const sites = extra.sites.map((s) => ({ kind: L('Search on'), title: s.title, sub: s.site, fill: s.fill, run: () => go(s.url) }));
     items = [
       ...(q.startsWith('@') ? sites : []),
-      !(sites[0]?.fill && q.startsWith('@')) && { kind: /^\S+\.\S{2,}$|^\d{4,5}|^localhost|^https?:/.test(q) ? 'Open' : 'Search', title: q, sub: '', run: () => go(q) },
-      ...(extra.sum ? [{ kind: 'Result', title: extra.sum, sub: 'Copy the result', run: () => cmd('copyText', { text: extra.sum }).then(() => toast(`Copied ${extra.sum}`)) }] : []),
-      ...found.map((f) => (f.tab ? { kind: 'Tab', title: f.title || f.url, sub: `${hostOf(f.url)}, ${f.label}`, run: () => cmd('activate', { id: f.tab }) } : { kind: 'Visited', title: f.title || f.url, sub: f.url, run: () => go(f.url) })),
+      !(sites[0]?.fill && q.startsWith('@')) && { kind: /^\S+\.\S{2,}$|^\d{4,5}|^localhost|^https?:/.test(q) ? L('Open') : L('Search'), title: q, sub: '', run: () => go(q) },
+      ...(extra.sum ? [{ kind: L('Result'), title: extra.sum, sub: L('Copy the result'), run: () => cmd('copyText', { text: extra.sum }).then(() => toast(L`Copied ${extra.sum}`)) }] : []),
+      ...found.map((f) => (f.tab ? { kind: 'Tab', title: f.title || f.url, sub: `${hostOf(f.url)}, ${f.label}`, run: () => cmd('activate', { id: f.tab }) } : { kind: L('Visited'), title: f.title || f.url, sub: f.url, run: () => go(f.url) })),
       ...actions().filter((a) => `${a.kind} ${a.title}`.toLowerCase().includes(q.toLowerCase())).slice(0, 3)
     ].filter(Boolean);
   }
@@ -363,7 +370,7 @@ function choose(i) {
 }
 
 const field = (name, props = {}) => h('input', { name, 'aria-label': props.placeholder, autocomplete: 'off', spellcheck: 'false', ...props });
-const panel = (title, ...rest) => h('div', { class: 'panel' }, h('header', {}, h('h2', {}, title), h('button', { class: 'shut', 'aria-label': 'Close', title: 'Close', onclick: hide }, '×')), ...rest);
+const panel = (title, ...rest) => h('div', { class: 'panel' }, h('header', {}, h('h2', {}, title), h('button', { class: 'shut', 'aria-label': L('Close'), title: L('Close'), onclick: hide }, '×')), ...rest);
 const saver = (name, after) => async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
@@ -378,25 +385,25 @@ const paint = (el, color) => {
   return el;
 };
 const portrait = (p) => paint(h('span', { class: 'who-is', 'aria-hidden': 'true' }, p.account?.photo ? h('img', { src: p.account.photo, alt: '' }) : p.label.slice(0, 1).toUpperCase()), p.color);
-const signedInAs = (p) => (p.account ? (p.account.email ?? 'Signed in to Google') : 'Not signed in to Google');
+const signedInAs = (p) => (p.account ? (p.account.email ?? L('Signed in to Google')) : L('Not signed in to Google'));
 
 function showProfiles(fresh = true) {
   const tab = state.tabs.find((t) => t.id === state.active);
   const row = (p) => h('div', { class: `line person${p.id === state.profile ? ' here' : ''}` },
-    h('button', { class: 'open', title: p.id === state.profile ? 'You are using this profile' : `Switch to ${p.label}`, onclick: () => { hide(); if (p.id !== state.profile) cmd('switchProfile', { id: p.id }); } },
+    h('button', { class: 'open', title: p.id === state.profile ? L('You are using this profile') : L`Switch to ${p.label}`, onclick: () => { hide(); if (p.id !== state.profile) cmd('switchProfile', { id: p.id }); } },
       portrait(p),
       h('span', { class: 'names' }, h('b', {}, p.label), h('span', { class: 'dim' }, signedInAs(p)))),
-    p.isPrivate && h('span', { class: 'pill' }, 'Hidden from agents'),
-    p.id === state.profile ? h('span', { class: 'pill good' }, 'In use') : p.tabs > 0 && h('span', { class: 'dim' }, `${p.tabs} ${p.tabs === 1 ? 'tab' : 'tabs'}`),
-    tab?.url && !tab.agent && p.id !== state.profile && h('button', { class: 'quiet', title: `Open ${hostOf(tab.url)} as ${p.label}`, onclick: () => { hide(); cmd('openAs', { profile: p.id }); } }, 'Open this page'),
-    h('button', { class: 'quiet', onclick: () => { hide(); cmd('googleAccount', { id: p.id }); } }, p.account ? 'Account' : 'Sign in'),
-    h('button', { class: 'quiet', 'aria-label': `Edit ${p.label}`, onclick: () => editProfile(p) }, 'Edit'));
-  show('panel people', panel('Profiles',
-    h('p', { class: 'dim' }, 'Each profile keeps its own sign-ins, so you can be several people on one site at once.'),
+    p.isPrivate && h('span', { class: 'pill' }, L('Hidden from agents')),
+    p.id === state.profile ? h('span', { class: 'pill good' }, L('In use')) : p.tabs > 0 && h('span', { class: 'dim' }, `${p.tabs} ${p.tabs === 1 ? 'tab' : 'tabs'}`),
+    tab?.url && !tab.agent && p.id !== state.profile && h('button', { class: 'quiet', title: L`Open ${hostOf(tab.url)} as ${p.label}`, onclick: () => { hide(); cmd('openAs', { profile: p.id }); } }, L('Open this page')),
+    h('button', { class: 'quiet', onclick: () => { hide(); cmd('googleAccount', { id: p.id }); } }, p.account ? L('Account') : L('Sign in')),
+    h('button', { class: 'quiet', 'aria-label': L`Edit ${p.label}`, onclick: () => editProfile(p) }, L('Edit')));
+  show('panel people', panel(L('Profiles'),
+    h('p', { class: 'dim' }, L('Each profile keeps its own sign-ins, so you can be several people on one site at once.')),
     h('div', { class: 'lines' }, state.profiles.map(row)),
     h('div', { class: 'row' },
-      h('button', { class: 'primary', onclick: () => editProfile() }, 'Add a profile'),
-      h('label', { class: 'row push' }, h('input', { type: 'checkbox', class: 'switch', checked: state.separate, onchange: (e) => cmd('separate', { on: e.currentTarget.checked }) }), 'Show only the tabs of the profile in use'))));
+      h('button', { class: 'primary', onclick: () => editProfile() }, L('Add a profile')),
+      h('label', { class: 'row push' }, h('input', { type: 'checkbox', class: 'switch', checked: state.separate, onchange: (e) => cmd('separate', { on: e.currentTarget.checked }) }), L('Show only the tabs of the profile in use')))));
   if (fresh) cmd('accounts').then(() => setTimeout(() => $('drop').querySelector('.person') && showProfiles(false), 200));
 }
 
@@ -404,7 +411,7 @@ function editProfile(p) {
   const free = state.colors.find((c) => !state.profiles.some((x) => x.color === c)) ?? state.colors[0];
   const chosen = p?.color ?? (p ? null : free);
   const back = () => setTimeout(showProfiles, 200);
-  show('panel people', panel(p ? `Edit ${p.label}` : 'Add a profile',
+  show('panel people', panel(p ? L`Edit ${p.label}` : L('Add a profile'),
     h('form', { class: 'sheet', onsubmit: async (e) => {
       e.preventDefault();
       const form = e.currentTarget;
@@ -415,17 +422,17 @@ function editProfile(p) {
       hide();
       cmd('googleAccount', { id: r.id });
     } },
-      h('label', { class: 'field' }, h('span', {}, 'Name'), field('label', { placeholder: 'Such as Work or Manager', value: p?.label ?? '', maxlength: '40', required: true })),
-      h('fieldset', { class: 'field' }, h('legend', {}, 'Color'), h('div', { class: 'row' }, state.colors.map((c, i) => paint(h('input', { type: 'radio', name: 'color', value: c, class: 'swatch', checked: c === chosen, 'aria-label': `Color ${i + 1}` }), c)))),
-      !p?.fixed && p?.id !== 'default' && h('label', { class: 'row' }, h('input', { type: 'checkbox', name: 'isPrivate', checked: !!p?.isPrivate }), 'Hide its tabs from agents'),
-      !p?.start && h('label', { class: 'row' }, h('input', { type: 'checkbox', name: 'start' }), 'Use it for links opened from other apps and for the first tab'),
-      !p && h('label', { class: 'row' }, h('input', { type: 'checkbox', name: 'google', checked: true }), 'Sign in to Google next'),
+      h('label', { class: 'field' }, h('span', {}, L('Name')), field('label', { placeholder: L('Such as Work or Manager'), value: p?.label ?? '', maxlength: '40', required: true })),
+      h('fieldset', { class: 'field' }, h('legend', {}, L('Color')), h('div', { class: 'row' }, state.colors.map((c, i) => paint(h('input', { type: 'radio', name: 'color', value: c, class: 'swatch', checked: c === chosen, 'aria-label': L`Color ${i + 1}` }), c)))),
+      !p?.fixed && p?.id !== 'default' && h('label', { class: 'row' }, h('input', { type: 'checkbox', name: 'isPrivate', checked: !!p?.isPrivate }), L('Hide its tabs from agents')),
+      !p?.start && h('label', { class: 'row' }, h('input', { type: 'checkbox', name: 'start' }), L('Use it for links opened from other apps and for the first tab')),
+      !p && h('label', { class: 'row' }, h('input', { type: 'checkbox', name: 'google', checked: true }), L('Sign in to Google next')),
       h('p', { class: 'err', role: 'alert' }),
       h('div', { class: 'row' },
-        h('button', { class: 'primary' }, p ? 'Save' : 'Add profile'),
-        h('button', { class: 'quiet', type: 'button', onclick: () => showProfiles(false) }, 'Cancel'),
-        p && h('button', { class: 'quiet push', type: 'button', onclick: () => cmd('signOutProfile', { id: p.id }).then((r) => !r?.kept && back()) }, 'Sign out everywhere'),
-        p && !p.fixed && p.id !== 'default' && h('button', { class: 'quiet bad', type: 'button', onclick: () => cmd('dropProfile', { id: p.id }).then(back) }, 'Delete')))));
+        h('button', { class: 'primary' }, p ? L('Save') : L('Add profile')),
+        h('button', { class: 'quiet', type: 'button', onclick: () => showProfiles(false) }, L('Cancel')),
+        p && h('button', { class: 'quiet push', type: 'button', onclick: () => cmd('signOutProfile', { id: p.id }).then((r) => !r?.kept && back()) }, L('Sign out everywhere')),
+        p && !p.fixed && p.id !== 'default' && h('button', { class: 'quiet bad', type: 'button', onclick: () => cmd('dropProfile', { id: p.id }).then(back) }, L('Delete'))))));
   $('drop').querySelector('input').focus();
 }
 async function showSketch() {
@@ -434,7 +441,7 @@ async function showSketch() {
   const image = new Image();
   image.src = r.src;
   await new Promise((resolve, reject) => Object.assign(image, { onload: resolve, onerror: reject }));
-  const canvas = h('canvas', { width: image.width, height: image.height, 'aria-label': 'Screenshot to draw on' });
+  const canvas = h('canvas', { width: image.width, height: image.height, 'aria-label': L('Screenshot to draw on') });
   const pen = canvas.getContext('2d');
   const unit = image.width / Math.min(image.width, 1100);
   const marks = [];
@@ -502,25 +509,25 @@ async function showSketch() {
     });
     return all;
   };
-  const note = field('note', { placeholder: 'What should change here?' });
+  const note = field('note', { placeholder: L('What should change here?') });
   const finish = (action, text) => async () => {
     await cmd('saveSketch', { data: canvas.toDataURL('image/png'), note: note.value, action });
     if (action !== 'copy') hide();
     if (text) toast(text);
   };
-  show('sketch', panel('Draw on the screenshot',
-    h('div', { class: 'row' }, h('div', { class: 'seg' }, choice(['Box', 'Arrow', 'Pen', 'Number', 'Hide'], () => tool, (v) => (tool = v), (v) => h('button', { title: v === 'Hide' ? 'Cover something private' : v }, v))),
-      ...choice(['#e5352b', '#5b3df5', '#0f8a55'], () => color, (v) => (color = v), (v) => { const b = h('button', { class: 'ink', 'aria-label': { '#e5352b': 'Red', '#5b3df5': 'Violet', '#0f8a55': 'Green' }[v] }); b.style.background = v; return b; }),
-      h('button', { class: 'quiet', onclick: () => { marks.pop(); redraw(); } }, 'Undo')),
+  show('sketch', panel(L('Draw on the screenshot'),
+    h('div', { class: 'row' }, h('div', { class: 'seg' }, choice(['Box', 'Arrow', 'Pen', 'Number', 'Hide'], () => tool, (v) => (tool = v), (v) => h('button', { title: v === 'Hide' ? L('Cover something private') : L(v) }, L(v)))),
+      ...choice(['#e5352b', '#5b3df5', '#0f8a55'], () => color, (v) => (color = v), (v) => { const b = h('button', { class: 'ink', 'aria-label': { '#e5352b': L('Red'), '#5b3df5': L('Violet'), '#0f8a55': L('Green') }[v] }); b.style.background = v; return b; }),
+      h('button', { class: 'quiet', onclick: () => { marks.pop(); redraw(); } }, L('Undo'))),
     canvas,
-    h('div', { class: 'row' }, note, h('button', { class: 'primary', onclick: finish('send', sentText()) }, state.agents.length ? 'Send to agent' : 'Copy for agent'), h('button', { class: 'quiet', onclick: finish('copy', 'Picture copied') }, 'Copy'), h('button', { class: 'quiet', onclick: finish('save') }, 'Save'))));
+    h('div', { class: 'row' }, note, h('button', { class: 'primary', onclick: finish('send', sentText()) }, state.agents.length ? L('Send to agent') : L('Copy for agent')), h('button', { class: 'quiet', onclick: finish('copy', L('Picture copied')) }, L('Copy')), h('button', { class: 'quiet', onclick: finish('save') }, L('Save')))));
 }
 async function showSets() {
   const list = await cmd('sets');
-  show('panel', panel('Tab sets',
-    h('p', { class: 'dim' }, 'Save the tabs you have open under a name, and open them all again later. Pages load only when you click their tab.'),
-    h('div', { class: 'lines scroll' }, list.map((s) => h('div', { class: 'line' }, h('b', {}, s.label), h('span', { class: 'dim cut', title: s.titles.join('\n') }, `${s.n} ${s.n === 1 ? 'tab' : 'tabs'}: ${s.titles.join(', ')}`), h('button', { class: 'quiet push', onclick: () => { hide(); cmd('openSet', { label: s.label }); } }, 'Open'), h('button', { class: 'quiet', onclick: () => cmd('dropSet', { label: s.label }).then(showSets) }, 'Delete')))),
-    h('form', { class: 'row', onsubmit: saver('saveSet', showSets) }, field('label', { placeholder: 'Name, such as Invoices' }), h('button', { class: 'primary' }, 'Save open tabs'), h('span', { class: 'err', role: 'alert' }))));
+  show('panel', panel(L('Tab sets'),
+    h('p', { class: 'dim' }, L('Save the tabs you have open under a name, and open them all again later. Pages load only when you click their tab.')),
+    h('div', { class: 'lines scroll' }, list.map((s) => h('div', { class: 'line' }, h('b', {}, s.label), h('span', { class: 'dim cut', title: s.titles.join('\n') }, `${s.n} ${s.n === 1 ? 'tab' : 'tabs'}: ${s.titles.join(', ')}`), h('button', { class: 'quiet push', onclick: () => { hide(); cmd('openSet', { label: s.label }); } }, L('Open')), h('button', { class: 'quiet', onclick: () => cmd('dropSet', { label: s.label }).then(showSets) }, L('Delete'))))),
+    h('form', { class: 'row', onsubmit: saver('saveSet', showSets) }, field('label', { placeholder: L('Name, such as Invoices') }), h('button', { class: 'primary' }, L('Save open tabs')), h('span', { class: 'err', role: 'alert' }))));
   $('drop').querySelector('input').focus();
 }
 async function showSync(view) {
@@ -529,65 +536,65 @@ async function showSync(view) {
     e.currentTarget.disabled = true;
     showSync(await cmd(name));
   };
-  const time = (at) => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  show('panel', panel('Sync between computers',
-    h('p', { class: 'dim' }, 'Keeps bookmarks, tab sets, environments and profile names the same on all your computers, through a folder in your own cloud drive (iCloud, Google Drive, Dropbox, OneDrive). No account is needed.'),
-    h('p', { class: 'dim' }, 'Passwords, sign-ins, history and private tabs stay on this computer. Anyone who can open the folder can read what is synced.'),
+  const time = (at) => new Date(at).toLocaleString(globalThis.pairLang === 'vi' ? 'vi' : [], { dateStyle: 'medium', timeStyle: 'short' });
+  show('panel', panel(L('Sync between computers'),
+    h('p', { class: 'dim' }, L('Keeps bookmarks, tab sets, environments and profile names the same on all your computers, through a folder in your own cloud drive (iCloud, Google Drive, Dropbox, OneDrive). No account is needed.')),
+    h('p', { class: 'dim' }, L('Passwords, sign-ins, history and private tabs stay on this computer. Anyone who can open the folder can read what is synced.')),
     s.folder && h('div', { class: 'lines' },
-      h('div', { class: 'line' }, h('b', {}, 'Folder'), h('span', { class: 'dim cut', title: s.folder }, s.folder)),
-      h('div', { class: 'line' }, h('b', {}, 'Last synced'), h('span', { class: 'dim' }, s.at ? time(s.at) : 'Not yet')),
-      s.others.length ? s.others.map((o) => h('div', { class: 'line' }, h('b', {}, o.name), h('span', { class: 'dim' }, `Last change ${time(o.at)}`))) : h('div', { class: 'line' }, h('span', { class: 'dim' }, 'No other computer yet. Choose the same folder in Pair Browser there.'))),
+      h('div', { class: 'line' }, h('b', {}, L('Folder')), h('span', { class: 'dim cut', title: s.folder }, s.folder)),
+      h('div', { class: 'line' }, h('b', {}, L('Last synced')), h('span', { class: 'dim' }, s.at ? time(s.at) : L('Not yet'))),
+      s.others.length ? s.others.map((o) => h('div', { class: 'line' }, h('b', {}, o.name), h('span', { class: 'dim' }, L`Last change ${time(o.at)}`))) : h('div', { class: 'line' }, h('span', { class: 'dim' }, L('No other computer yet. Choose the same folder in Pair Browser there.')))),
     s.error && h('p', { class: 'err', role: 'alert' }, s.error),
-    h('div', { class: 'row' }, s.folder ? [h('button', { class: 'primary', onclick: act('syncNow') }, 'Sync now'), h('button', { class: 'quiet', onclick: act('syncStop') }, 'Turn off')] : h('button', { class: 'primary', onclick: act('syncChoose') }, 'Choose a folder'))));
+    h('div', { class: 'row' }, s.folder ? [h('button', { class: 'primary', onclick: act('syncNow') }, L('Sync now')), h('button', { class: 'quiet', onclick: act('syncStop') }, L('Turn off'))] : h('button', { class: 'primary', onclick: act('syncChoose') }, L('Choose a folder')))));
   $('drop').querySelector('.primary').focus();
 }
 function showPlaces() {
-  show('panel', panel('Environments',
-    h('p', { class: 'dim' }, 'Add the addresses your app runs at. Then open the page you are on in another environment, with the same path. Running dev servers are listed by themselves.'),
-    h('div', { class: 'lines' }, places().map((p) => h('div', { class: 'line' }, h('b', {}, p.label), h('span', { class: 'dim' }, p.url), h('button', { class: 'quiet push', onclick: () => { hide(); go(p.url); } }, 'Open'), state.environments.some((e) => e.url === p.url) && h('button', { class: 'quiet', onclick: () => cmd('dropEnvironment', { url: p.url }).then(() => setTimeout(showPlaces, 200)) }, 'Remove')))),
-    h('form', { class: 'row', onsubmit: saver('saveEnvironment', showPlaces) }, field('label', { placeholder: 'Name, such as Staging' }), field('url', { placeholder: 'https://staging.example.com' }), h('button', { class: 'primary' }, 'Add environment'), h('span', { class: 'err', role: 'alert' }))));
+  show('panel', panel(L('Environments'),
+    h('p', { class: 'dim' }, L('Add the addresses your app runs at. Then open the page you are on in another environment, with the same path. Running dev servers are listed by themselves.')),
+    h('div', { class: 'lines' }, places().map((p) => h('div', { class: 'line' }, h('b', {}, p.label), h('span', { class: 'dim' }, p.url), h('button', { class: 'quiet push', onclick: () => { hide(); go(p.url); } }, L('Open')), state.environments.some((e) => e.url === p.url) && h('button', { class: 'quiet', onclick: () => cmd('dropEnvironment', { url: p.url }).then(() => setTimeout(showPlaces, 200)) }, L('Remove'))))),
+    h('form', { class: 'row', onsubmit: saver('saveEnvironment', showPlaces) }, field('label', { placeholder: L('Name, such as Staging') }), field('url', { placeholder: 'https://staging.example.com' }), h('button', { class: 'primary' }, L('Add environment')), h('span', { class: 'err', role: 'alert' }))));
   $('drop').querySelector('input').focus();
 }
 async function showLogins() {
   const list = await cmd('logins');
-  show('panel', panel('Saved passwords',
-    h('p', { class: 'dim' }, 'Encrypted with the key store of this computer. Agents cannot read them.'),
-    list.length ? h('div', { class: 'lines' }, list.map((l) => h('div', { class: 'line' }, h('b', {}, hostOf(l.origin)), h('span', { class: 'dim' }, l.user), h('button', { class: 'quiet push', onclick: () => cmd('copyLogin', l).then((ok) => toast(ok ? 'Password copied. It leaves the clipboard in 45 seconds.' : 'Not copied')) }, 'Copy password'), h('button', { class: 'quiet', onclick: (e) => { const b = e.currentTarget; if (b.dataset.sure) return cmd('dropLogin', l).then(showLogins); b.dataset.sure = '1'; b.textContent = 'Really delete?'; } }, 'Delete')))) : h('p', {}, 'None yet. Sign in to a site and Pair Browser offers to save it.'),
-    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => { const r = await cmd('importLogins'); if (r.error) toast(r.error); else if (r.n !== null) { toast(`${r.n} passwords imported. Delete the CSV file now, it is not encrypted.`); showLogins(); } } }, 'Import from a CSV file'), h('span', { class: 'dim' }, 'In Chrome: Settings, Passwords, Export.'))));
+  show('panel', panel(L('Saved passwords'),
+    h('p', { class: 'dim' }, L('Encrypted with the key store of this computer. Agents cannot read them.')),
+    list.length ? h('div', { class: 'lines' }, list.map((l) => h('div', { class: 'line' }, h('b', {}, hostOf(l.origin)), h('span', { class: 'dim' }, l.user), h('button', { class: 'quiet push', onclick: () => cmd('copyLogin', l).then((ok) => toast(ok ? L('Password copied. It leaves the clipboard in 45 seconds.') : L('Not copied'))) }, L('Copy password')), h('button', { class: 'quiet', onclick: (e) => { const b = e.currentTarget; if (b.dataset.sure) return cmd('dropLogin', l).then(showLogins); b.dataset.sure = '1'; b.textContent = L('Really delete?'); } }, L('Delete'))))) : h('p', {}, L('None yet. Sign in to a site and Pair Browser offers to save it.')),
+    h('div', { class: 'row' }, h('button', { class: 'primary', onclick: async () => { const r = await cmd('importLogins'); if (r.error) toast(r.error); else if (r.n !== null) { toast(L`${r.n} passwords imported. Delete the CSV file now, it is not encrypted.`); showLogins(); } } }, L('Import from a CSV file')), h('span', { class: 'dim' }, L('In Chrome: Settings, Passwords, Export.')))));
 }
 function showSignIn() {
-  show('panel', panel('Sign in as a test account', h('form', { class: 'row', onsubmit: async (e) => {
+  show('panel', panel(L('Sign in as a test account'), h('form', { class: 'row', onsubmit: async (e) => {
     e.preventDefault();
     const form = e.currentTarget;
     const button = form.querySelector('button');
     button.disabled = true;
-    button.textContent = 'Signing in…';
+    button.textContent = L('Signing in…');
     const r = await cmd('signInAs', { account: form.account.value });
     if (!r?.error) return hide();
     button.disabled = false;
-    button.textContent = 'Open';
+    button.textContent = L('Open');
     form.querySelector('.err').textContent = r.error;
-  } }, field('account', { placeholder: 'Account', required: true }), h('button', { class: 'primary' }, 'Open'), h('span', { class: 'err', role: 'alert' }))));
+  } }, field('account', { placeholder: L('Account'), required: true }), h('button', { class: 'primary' }, L('Open')), h('span', { class: 'err', role: 'alert' }))));
   $('drop').querySelector('input').focus();
 }
-const when = (at) => new Intl.DateTimeFormat(undefined, Date.now() - at < 86_400_000 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' }).format(at);
+const when = (at) => new Intl.DateTimeFormat(globalThis.pairLang === 'vi' ? 'vi' : undefined, Date.now() - at < 86_400_000 ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short' }).format(at);
 async function showHistory() {
   const lines = h('div', { class: 'lines scroll' });
   const fill = async (text) => {
     const list = await cmd('history', { text });
     lines.replaceChildren(...(list.length ? list.map((p) => {
-      const line = h('div', { class: 'line' }, face(p), h('button', { class: 'open', title: p.url, onclick: () => { hide(); go(p.url); } }, h('b', {}, p.title || p.url), h('span', { class: 'dim' }, hostOf(p.url))), h('span', { class: 'dim push' }, when(p.at)), h('button', { class: 'shut', 'aria-label': 'Remove from history', title: 'Remove from history', onclick: () => { line.remove(); cmd('forget', { url: p.url }); } }, '×'));
+      const line = h('div', { class: 'line' }, face(p), h('button', { class: 'open', title: p.url, onclick: () => { hide(); go(p.url); } }, h('b', {}, p.title || p.url), h('span', { class: 'dim' }, hostOf(p.url))), h('span', { class: 'dim push' }, when(p.at)), h('button', { class: 'shut', 'aria-label': L('Remove from history'), title: L('Remove from history'), onclick: () => { line.remove(); cmd('forget', { url: p.url }); } }, '×'));
       return line;
-    }) : [h('p', { class: 'dim' }, text ? `Nothing in your history matches “${text}”.` : 'Pages you visit show up here.')]));
+    }) : [h('p', { class: 'dim' }, text ? L`Nothing in your history matches “${text}”.` : L('Pages you visit show up here.'))]));
   };
   await fill('');
-  show('panel', panel('History', field('q', { placeholder: 'Search history', oninput: (e) => fill(e.target.value) }), lines));
+  show('panel', panel(L('History'), field('q', { placeholder: L('Search history'), oninput: (e) => fill(e.target.value) }), lines));
   $('drop').querySelector('input').focus();
 }
 async function showDownloads() {
   const list = await cmd('downloads');
   const size = (n) => (n > 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
-  show('panel', panel('Downloads', list.length ? h('div', { class: 'lines scroll' }, list.map((d) => h('div', { class: 'line' }, h('b', {}, d.name), h('span', { class: 'dim' }, `${size(d.size)}, ${d.from}`), h('span', { class: `pill ${{ completed: 'good', running: 'agent' }[d.state] ?? 'bad'}` }, { completed: 'Saved', running: 'Downloading' }[d.state] ?? 'Failed'), d.state === 'completed' && h('button', { class: 'quiet push', onclick: () => cmd('openDownload', { path: d.path }) }, 'Show in folder')))) : h('p', { class: 'dim' }, 'Files you download since opening the app show up here.')));
+  show('panel', panel(L('Downloads'), list.length ? h('div', { class: 'lines scroll' }, list.map((d) => h('div', { class: 'line' }, h('b', {}, d.name), h('span', { class: 'dim' }, `${size(d.size)}, ${d.from}`), h('span', { class: `pill ${{ completed: 'good', running: 'agent' }[d.state] ?? 'bad'}` }, { completed: L('Saved'), running: L('Downloading') }[d.state] ?? L('Failed')), d.state === 'completed' && h('button', { class: 'quiet push', onclick: () => cmd('openDownload', { path: d.path }) }, L('Show in folder'))))) : h('p', { class: 'dim' }, L('Files you download since opening the app show up here.'))));
 }
 const ICONS = {
   agent: 'M4 4l5 12 2-5 5-2z',
@@ -629,35 +636,35 @@ function showMenu() {
   const run = (name, args) => () => cmd(name, args).then(told);
   const tool = (name) => run('tool', { name });
   const groups = [
-    ['This page', [
-      ['read', 'Reading view', run('reader'), '', !web],
-      ['words', 'Translate', run('translate'), '', !web],
-      ['pip', 'Picture in picture', run('pip'), '', !web],
-      ['pdf', 'Save as PDF', run('pdf'), '', !web],
-      ['print', 'Print', tool('print'), '', !web],
-      ['out', 'Open in system browser', tool('outside'), '', !web],
-      ['bin', 'Clear data of this site', tool('forgetSite'), '', !web]
+    [L('This page'), [
+      ['read', L('Reading view'), run('reader'), '', !web],
+      ['words', L('Translate'), run('translate'), '', !web],
+      ['pip', L('Picture in picture'), run('pip'), '', !web],
+      ['pdf', L('Save as PDF'), run('pdf'), '', !web],
+      ['print', L('Print'), tool('print'), '', !web],
+      ['out', L('Open in system browser'), tool('outside'), '', !web],
+      ['bin', L('Clear data of this site'), tool('forgetSite'), '', !web]
     ]],
-    ['Build and test', [
-      ['camera', 'Full-page screenshot', tool('fullShot'), '', !web],
-      ['pen', 'Draw on a screenshot', () => showSketch(), key('⇧⌘S', 'Ctrl+Shift+S'), !web],
-      ['rec', state.recording === null ? 'Record steps' : 'Stop recording', run('record'), '', !web],
-      ['parts', 'React components', run('react'), '', !web],
-      ['drop', 'Pick a color', tool('color'), '', !web],
-      ['again', 'Reload without cache', tool('fresh'), '', !web],
-      ['agent', 'Coding agents', () => showSettings('Agents')]
+    [L('Build and test'), [
+      ['camera', L('Full-page screenshot'), tool('fullShot'), '', !web],
+      ['pen', L('Draw on a screenshot'), () => showSketch(), key('⇧⌘S', 'Ctrl+Shift+S'), !web],
+      ['rec', state.recording === null ? L('Record steps') : L('Stop recording'), run('record'), '', !web],
+      ['parts', L('React components'), run('react'), '', !web],
+      ['drop', L('Pick a color'), tool('color'), '', !web],
+      ['again', L('Reload without cache'), tool('fresh'), '', !web],
+      ['agent', L('Coding agents'), () => showSettings('Agents')]
     ]],
-    ['Browser', [
-      ['back', 'Reopen closed tab', run('reopen'), key('⇧⌘T', 'Ctrl+Shift+T')],
-      ['moon', 'Sleep background tabs', run('sleepNow')],
-      ['clock', 'History', () => showHistory(), key('⌘Y', 'Ctrl+H')],
-      ['down', 'Downloads', () => showDownloads(), key('⌘J', 'Ctrl+J')],
-      ['lock', 'Saved passwords', () => showLogins()],
-      ['sync', 'Sync computers', () => showSync()],
-      ['gear', 'Settings', () => showSettings(), key('⌘,', 'Ctrl+,')]
+    [L('Browser'), [
+      ['back', L('Reopen closed tab'), run('reopen'), key('⇧⌘T', 'Ctrl+Shift+T')],
+      ['moon', L('Sleep background tabs'), run('sleepNow')],
+      ['clock', L('History'), () => showHistory(), key('⌘Y', 'Ctrl+H')],
+      ['down', L('Downloads'), () => showDownloads(), key('⌘J', 'Ctrl+J')],
+      ['lock', L('Saved passwords'), () => showLogins()],
+      ['sync', L('Sync computers'), () => showSync()],
+      ['gear', L('Settings'), () => showSettings(), key('⌘,', 'Ctrl+,')]
     ]]
   ];
-  const menu = h('div', { class: 'menu', role: 'menu', 'aria-label': 'Menu', onkeydown: (e) => {
+  const menu = h('div', { class: 'menu', role: 'menu', 'aria-label': L('Menu'), onkeydown: (e) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     const side = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!step && !side) return;
@@ -676,8 +683,8 @@ function showMenu() {
 let section = 'General';
 const sessionList = () =>
   state.sessions.length
-    ? state.sessions.map((a) => h('div', { class: 'agentline' }, h('i', { class: 'live' }), h('b', {}, a.name), a.folder && h('span', {}, `in ${a.folder}`), h('span', { class: 'push' }, a.tabs ? `${a.tabs} ${a.tabs === 1 ? 'tab' : 'tabs'}` : 'Connected')))
-    : h('div', { class: 'agentline' }, h('i', {}), h('span', {}, 'No agent is connected. One that is set up appears here when its session starts.'));
+    ? state.sessions.map((a) => h('div', { class: 'agentline' }, h('i', { class: 'live' }), h('b', {}, a.name), a.folder && h('span', {}, L`in ${a.folder}`), h('span', { class: 'push' }, a.tabs ? `${a.tabs} ${a.tabs === 1 ? 'tab' : 'tabs'}` : L('Connected'))))
+    : h('div', { class: 'agentline' }, h('i', {}), h('span', {}, L('No agent is connected. One that is set up appears here when its session starts.')));
 
 async function showSettings(open = section) {
   section = open;
@@ -693,54 +700,55 @@ async function showSettings(open = section) {
   const folder = h('span', { class: 'dim path' }, s.downloads);
   const copy = (kind, said) => () => cmd('copyConnect', { kind }).then(() => toast(said));
   const here = h('div', { class: 'here', id: 'here' }, sessionList());
-  const answer = h('span', { class: 'dim', role: 'status' }, s.update ? `Version ${s.update} is available` : '');
+  const answer = h('span', { class: 'dim', role: 'status' }, s.update ? L`Version ${s.update} is available` : '');
   const pages = {
     General: [
-      row('Appearance', 'Also tells websites which one you prefer.', choice('Appearance', s.theme, [['system', 'Same as system'], ['light', 'Light'], ['dark', 'Dark']], set('theme'))),
-      row('Search with', 'Used by the address bar and the start page.', choice('Search with', s.engine, state.engines.map((e) => [e.id, e.name]), (id) => cmd('engine', { id }))),
-      row('Default browser', s.isDefault ? 'Links from other apps open here.' : 'Open links from other apps here.', s.isDefault ? h('span', { class: 'pill good' }, 'In use') : s.canBeDefault && button('Make default', () => cmd('makeDefault').then(() => setTimeout(() => mode === 'panel settings' && showSettings(), 1500)))),
-      h('div', { class: 'option' }, h('div', {}, h('b', {}, 'Downloads folder'), folder), button('Change', () => cmd('downloadsTo').then((path) => (folder.textContent = path)))),
-      row('Sync bookmarks', 'Keeps bookmarks, tab sets and profile names the same on all your computers.', button('Set up', () => showSync())),
-      found.length > 0 && row('Bring bookmarks from', 'Copies them. The other browser is not changed.', h('div', { class: 'row' }, found.map((name) => button(name, () => cmd('importBookmarks', { name })))))
+      row(L('Language'), L('The language of menus and buttons. Websites are not changed.'), choice(L('Language'), s.lang, [['system', L('Same as system')], ['en', 'English'], ['vi', 'Tiếng Việt']], set('lang'))),
+      row(L('Appearance'), L('Also tells websites which one you prefer.'), choice(L('Appearance'), s.theme, [['system', L('Same as system')], ['light', L('Light')], ['dark', L('Dark')]], set('theme'))),
+      row(L('Search with'), L('Used by the address bar and the start page.'), choice(L('Search with'), s.engine, state.engines.map((e) => [e.id, e.name]), (id) => cmd('engine', { id }))),
+      row(L('Default browser'), s.isDefault ? L('Links from other apps open here.') : L('Open links from other apps here.'), s.isDefault ? h('span', { class: 'pill good' }, L('In use')) : s.canBeDefault && button(L('Make default'), () => cmd('makeDefault').then(() => setTimeout(() => mode === 'panel settings' && showSettings(), 1500)))),
+      h('div', { class: 'option' }, h('div', {}, h('b', {}, L('Downloads folder')), folder), button(L('Change'), () => cmd('downloadsTo').then((path) => (folder.textContent = path)))),
+      row(L('Sync bookmarks'), L('Keeps bookmarks, tab sets and profile names the same on all your computers.'), button(L('Set up'), () => showSync())),
+      found.length > 0 && row(L('Bring bookmarks from'), L('Copies them. The other browser is not changed.'), h('div', { class: 'row' }, found.map((name) => button(name, () => cmd('importBookmarks', { name })))))
     ],
     Tabs: [
-      row('Reopen tabs at start', 'Continue where you left off.', flip('Reopen tabs at start', s.restore, set('restore'))),
-      row('Sleep unused tabs', 'Frees memory. A tab wakes up when you go back to it.', choice('Sleep unused tabs', s.sleep, [[5, 'After 5 minutes'], [10, 'After 10 minutes'], [30, 'After 30 minutes'], [60, 'After 1 hour'], [0, 'Never']], (v) => set('sleep')(Number(v)))),
-      row('Light grid', 'Only the page you use runs in the grid. The others are pictures until you click them.', flip('Light grid', s.light, (on) => cmd('light', { on }))),
-      row('Pause video in background tabs', 'Off: they keep playing, also with sound.', flip('Pause video in background tabs', s.pauseMedia, set('pauseMedia'))),
-      row('Only show the profile in use', 'Hides tabs that belong to other profiles.', flip('Only show the profile in use', s.separate, (on) => cmd('separate', { on })))
+      row(L('Reopen tabs at start'), L('Continue where you left off.'), flip(L('Reopen tabs at start'), s.restore, set('restore'))),
+      row(L('Sleep unused tabs'), L('Frees memory. A tab wakes up when you go back to it.'), choice(L('Sleep unused tabs'), s.sleep, [[5, L('After 5 minutes')], [10, L('After 10 minutes')], [30, L('After 30 minutes')], [60, L('After 1 hour')], [0, L('Never')]], (v) => set('sleep')(Number(v)))),
+      row(L('Light grid'), L('Only the page you use runs in the grid. The others are pictures until you click them.'), flip(L('Light grid'), s.light, (on) => cmd('light', { on }))),
+      row(L('Pause video in background tabs'), L('Off: they keep playing, also with sound.'), flip(L('Pause video in background tabs'), s.pauseMedia, set('pauseMedia'))),
+      row(L('Only show the profile in use'), L('Hides tabs that belong to other profiles.'), flip(L('Only show the profile in use'), s.separate, (on) => cmd('separate', { on })))
     ],
     Privacy: [
-      row('Block ads and trackers', 'The page reloads when you change this.', flip('Block ads and trackers', s.ads, () => cmd('ads'))),
-      row('Offer to save passwords', 'Kept encrypted on this computer. Agents cannot read them.', flip('Offer to save passwords', s.offer, set('offer'))),
-      row('Saved passwords', null, button('Open', () => showLogins())),
-      row('Browsing history', 'Bookmarks, sign-ins and open tabs are kept.', button('Clear', () => cmd('clearHistory')))
+      row(L('Block ads and trackers'), L('The page reloads when you change this.'), flip(L('Block ads and trackers'), s.ads, () => cmd('ads'))),
+      row(L('Offer to save passwords'), L('Kept encrypted on this computer. Agents cannot read them.'), flip(L('Offer to save passwords'), s.offer, set('offer'))),
+      row(L('Saved passwords'), null, button(L('Open'), () => showLogins())),
+      row(L('Browsing history'), L('Bookmarks, sign-ins and open tabs are kept.'), button(L('Clear'), () => cmd('clearHistory')))
     ],
     Agents: [
       here,
-      h('div', { class: 'option ask' }, h('div', {}, h('b', {}, 'Let your agent connect itself'), h('span', { class: 'dim' }, 'Paste this message in its chat. It works with any agent that supports MCP.')), h('button', { class: 'primary', onclick: copy('message', 'Message copied. Paste it in the chat of your agent.') }, 'Copy message')),
-      h('div', { class: 'option tall' }, h('div', {}, h('b', {}, 'Or connect it by hand'), h('span', { class: 'dim' }, 'Copies a command to run once in a terminal. Other copies the settings for the MCP file of any other agent, such as ~/.cursor/mcp.json.')),
-        h('div', { class: 'picks' }, [['claude', 'Claude Code'], ['codex', 'Codex'], ['gemini', 'Gemini CLI'], ['vscode', 'VS Code'], ['json', 'Cursor'], ['json', 'Other']].map(([kind, name]) => button(name, copy(kind, kind === 'json' ? 'Settings copied. Paste them in the MCP file of your agent.' : 'Command copied. Run it in a terminal, then start a new session.'))))),
-      row('Working rules', 'Every agent gets the same rules when it connects. Copy them for an agent that ignores them.', button('Copy rules', copy('guide', 'Rules copied. Paste them in AGENTS.md or the rules file of your agent.'))),
-      row('Sites agents may open', `${s.agentHosts.join(', ')}. Change it in config.mjs, then restart.`, button('Open folder', () => cmd('openData')))
+      h('div', { class: 'option ask' }, h('div', {}, h('b', {}, L('Let your agent connect itself')), h('span', { class: 'dim' }, L('Paste this message in its chat. It works with any agent that supports MCP.'))), h('button', { class: 'primary', onclick: copy('message', L('Message copied. Paste it in the chat of your agent.')) }, L('Copy message'))),
+      h('div', { class: 'option tall' }, h('div', {}, h('b', {}, L('Or connect it by hand')), h('span', { class: 'dim' }, L('Copies a command to run once in a terminal. Other copies the settings for the MCP file of any other agent, such as ~/.cursor/mcp.json.'))),
+        h('div', { class: 'picks' }, [['claude', 'Claude Code'], ['codex', 'Codex'], ['gemini', 'Gemini CLI'], ['vscode', 'VS Code'], ['json', 'Cursor'], ['json', L('Other')]].map(([kind, name]) => button(name, copy(kind, kind === 'json' ? L('Settings copied. Paste them in the MCP file of your agent.') : L('Command copied. Run it in a terminal, then start a new session.')))))),
+      row(L('Working rules'), L('Every agent gets the same rules when it connects. Copy them for an agent that ignores them.'), button(L('Copy rules'), copy('guide', L('Rules copied. Paste them in AGENTS.md or the rules file of your agent.')))),
+      row(L('Sites agents may open'), L`${s.agentHosts.join(', ')}. Change it in config.mjs, then restart.`, button(L('Open folder'), () => cmd('openData')))
     ],
     About: [
       h('div', { class: 'about' }, h('img', { src: '../../assets/mascot.svg', alt: '' }), h('div', {}, h('b', {}, `Pair Browser ${s.version}`), h('span', { class: 'dim' }, `Chromium ${s.chromium}`))),
-      h('div', { class: 'option' }, h('div', {}, h('b', {}, 'Updates'), answer), button('Check for updates', async (e) => {
+      h('div', { class: 'option' }, h('div', {}, h('b', {}, L('Updates')), answer), button(L('Check for updates'), async (e) => {
         const b = e.currentTarget;
         b.disabled = true;
-        answer.textContent = 'Checking…';
+        answer.textContent = L('Checking…');
         const r = await cmd('checkUpdate');
-        answer.textContent = r.error ?? (r.version ? `Version ${r.version} is available` : 'You have the latest version');
+        answer.textContent = r.error ?? (r.version ? L`Version ${r.version} is available` : L('You have the latest version'));
         b.disabled = false;
-        if (r.version) b.replaceWith(h('button', { class: 'primary', onclick: () => { hide(); cmd('getUpdate').then(told); } }, `Update to ${r.version}`));
+        if (r.version) b.replaceWith(h('button', { class: 'primary', onclick: () => { hide(); cmd('getUpdate').then(told); } }, L`Update to ${r.version}`));
       })),
-      row('What changed', 'Notes for every version, on GitHub.', button('Open', () => cmd('releases')))
+      row(L('What changed'), L('Notes for every version, on GitHub.'), button(L('Open'), () => cmd('releases')))
     ]
   };
-  const body = h('div', { class: 'options', role: 'tabpanel', 'aria-label': section }, pages[section]);
-  show('panel settings', panel('Settings', h('div', { class: 'split' },
-    h('div', { class: 'side', role: 'tablist', 'aria-label': 'Settings' }, Object.keys(pages).map((name) => h('button', { role: 'tab', 'aria-selected': String(name === section), onclick: () => showSettings(name) }, name))),
+  const body = h('div', { class: 'options', role: 'tabpanel', 'aria-label': L(section) }, pages[section]);
+  show('panel settings', panel(L('Settings'), h('div', { class: 'split' },
+    h('div', { class: 'side', role: 'tablist', 'aria-label': L('Settings') }, Object.keys(pages).map((name) => h('button', { role: 'tab', 'aria-selected': String(name === section), onclick: () => showSettings(name) }, L(name)))),
     body)));
 }
 function drawOffer() {
@@ -752,19 +760,19 @@ function drawOffer() {
     show(null);
     cmd('answerOffer', { choice });
   };
-  show('offer', h('div', { class: 'row' }, h('b', {}, update ? `Update the password for ${host}?` : `Save the password for ${host}?`), h('span', { class: 'dim' }, user), h('button', { class: 'primary push', onclick: answer('save') }, update ? 'Update' : 'Save'), h('button', { class: 'quiet', onclick: answer('later') }, 'Not now'), h('button', { class: 'quiet', onclick: answer('never') }, 'Never for this site')));
+  show('offer', h('div', { class: 'row' }, h('b', {}, update ? L`Update the password for ${host}?` : L`Save the password for ${host}?`), h('span', { class: 'dim' }, user), h('button', { class: 'primary push', onclick: answer('save') }, update ? L('Update') : L('Save')), h('button', { class: 'quiet', onclick: answer('later') }, L('Not now')), h('button', { class: 'quiet', onclick: answer('never') }, L('Never for this site'))));
 }
 
 function explain({ url, reason }) {
   const host = hostOf(url);
-  if (reason === 'DANGEROUS') return `${host} is on a public list of sites that steal passwords or spread malware. It was not opened.`;
-  if (/REFUSED/.test(reason)) return `Nothing is answering at ${host}. If this is your dev server, start it and try again.`;
-  if (/NAME_NOT_RESOLVED/.test(reason)) return `There is no site called ${host}. Check the spelling of the address.`;
-  if (/INTERNET_DISCONNECTED/.test(reason)) return 'This computer is offline. Check the network connection.';
-  if (/CERT/.test(reason)) return `The security certificate of ${host} is not trusted, so the page was not opened.`;
-  if (/TIMED_OUT/.test(reason)) return `${host} took too long to answer.`;
-  if (/BLOCKED_BY_CLIENT/.test(reason)) return `${host} is blocked in config.mjs.`;
-  return `${host} could not be opened.`;
+  if (reason === 'DANGEROUS') return L`${host} is on a public list of sites that steal passwords or spread malware. It was not opened.`;
+  if (/REFUSED/.test(reason)) return L`Nothing is answering at ${host}. If this is your dev server, start it and try again.`;
+  if (/NAME_NOT_RESOLVED/.test(reason)) return L`There is no site called ${host}. Check the spelling of the address.`;
+  if (/INTERNET_DISCONNECTED/.test(reason)) return L('This computer is offline. Check the network connection.');
+  if (/CERT/.test(reason)) return L`The security certificate of ${host} is not trusted, so the page was not opened.`;
+  if (/TIMED_OUT/.test(reason)) return L`${host} took too long to answer.`;
+  if (/BLOCKED_BY_CLIENT/.test(reason)) return L`${host} is blocked in config.mjs.`;
+  return L`${host} could not be opened.`;
 }
 
 const readable = (url) => {
@@ -799,8 +807,8 @@ function drawBar(tab) {
   const n = state.sessions.length;
   $('agents').hidden = !n && !state.connected;
   $('agents').classList.toggle('live', n > 0);
-  $('agents').lastChild.textContent = n > 1 ? `${n} agents` : (state.agents[0] ?? 'No agent');
-  $('agents').title = n ? `Connected: ${state.sessions.map((a) => [a.name, a.folder].filter(Boolean).join(' in ')).join(', ')}` : 'No agent is connected';
+  $('agents').lastChild.textContent = n > 1 ? L`${n} agents` : (state.agents[0] ?? L('No agent'));
+  $('agents').title = n ? L`Connected: ${state.sessions.map((a) => [a.name, a.folder].filter(Boolean).join(L(' in '))).join(', ')}` : L('No agent is connected');
   $('agents').setAttribute('aria-label', $('agents').title);
   if ($('here')) render($('here'), state.sessions, sessionList);
   $('failed').hidden = !state.failed || !!state.grid;
@@ -808,29 +816,29 @@ function drawBar(tab) {
   $('stage').classList.toggle('paged', !!state.grid || ($('start').hidden && $('failed').hidden));
   const p = state.profiles.find((x) => x.id === state.profile);
   $('profile').hidden = !!tab?.agent;
-  $('profile').lastElementChild.textContent = state.profile === 'temporary' ? 'Private' : (p?.label ?? tab?.label ?? 'Default');
+  $('profile').lastElementChild.textContent = state.profile === 'temporary' ? L('Private') : (p?.label ?? tab?.label ?? 'Default');
   $('profile').firstElementChild.replaceWith(portrait(p ?? { label: $('profile').lastElementChild.textContent, color: tab?.color }));
   document.body.classList.toggle('grid', !!state.grid);
   if (state.failed) {
     $('why').textContent = explain(state.failed);
     const danger = state.failed.reason === 'DANGEROUS';
     $('reason').textContent = danger ? '' : state.failed.reason;
-    $('what').textContent = danger ? 'This site looks dangerous' : 'This page did not load';
+    $('what').textContent = danger ? L('This site looks dangerous') : L('This page did not load');
     $('retry').hidden = danger;
     $('anyway').hidden = !danger;
   }
   $('ads').setAttribute('aria-checked', String(state.ads));
-  $('ads').title = state.ads ? 'Ads are blocked. Your dev sites are left alone.' : 'Ads are shown';
+  $('ads').title = state.ads ? L('Ads are blocked. Your dev sites are left alone.') : L('Ads are shown');
   $('update').hidden = !state.update;
   if (state.update) {
     const { version, phase, percent } = state.update;
-    $('update').textContent = { new: `Update to ${version}`, loading: `Downloading ${percent}%`, ready: 'Restart to update' }[phase];
+    $('update').textContent = { new: L`Update to ${version}`, loading: L`Downloading ${percent}%`, ready: L('Restart to update') }[phase];
     $('update').disabled = phase === 'loading';
   }
   $('rec').hidden = state.recording === null;
-  $('rec').lastElementChild.textContent = `Stop, ${state.recording} ${state.recording === 1 ? 'step' : 'steps'}`;
+  $('rec').lastElementChild.textContent = L`Stop, ${state.recording} ${state.recording === 1 ? L('step') : L('steps')}`;
   $('pick').setAttribute('aria-pressed', String(state.picking));
-  $('pick').lastElementChild.textContent = state.picking ? 'Click an element' : 'Show agent';
+  $('pick').lastElementChild.textContent = state.picking ? L('Click an element') : L('Show agent');
   $('start').hidden = !!tab?.url || !!state.failed;
   render($('local'), state.local, () => state.local.map((l) => h('button', { class: 'tile server', onclick: () => cmd('go', { url: `http://localhost:${l.port}` }) }, h('b', {}, `localhost:${l.port}`), h('span', { title: l.root }, l.root.split(/[\\/]/).slice(-2).join('/')), l.branch && !l.root.replaceAll('\\', '/').endsWith(`/${l.branch}`) && h('span', {}, l.branch))));
 }
@@ -854,7 +862,7 @@ const pretty = (value) => {
     return String(value);
   }
 };
-const sift = h('input', { id: 'sift', 'aria-label': 'Filter requests', placeholder: 'Filter by name, path or status', spellcheck: 'false', autocomplete: 'off', oninput: () => drawPanes() });
+const sift = h('input', { id: 'sift', 'aria-label': L('Filter requests'), placeholder: L('Filter by name, path or status'), spellcheck: 'false', autocomplete: 'off', oninput: () => drawPanes() });
 let stored = [];
 let storedFor = null;
 async function loadStored(again = false) {
@@ -866,13 +874,13 @@ async function loadStored(again = false) {
 }
 
 const agentLine = () =>
-  h('div', { class: 'agentline' }, h('i', { class: state.agents.length ? 'live' : '' }), h('span', {}, state.agents.length ? `${state.agents.join(', ')} connected` : 'No agent connected'),
-    !state.agents.length && h('button', { class: 'quiet push', onclick: () => showSettings('Agents') }, 'Connect an agent'));
-const sentText = () => (state.agents.length ? 'Message copied. Paste it to your agent and it reads this.' : 'Everything is copied. Paste it into any agent.');
+  h('div', { class: 'agentline' }, h('i', { class: state.agents.length ? 'live' : '' }), h('span', {}, state.agents.length ? L`${state.agents.join(', ')} connected` : L('No agent connected')),
+    !state.agents.length && h('button', { class: 'quiet push', onclick: () => showSettings('Agents') }, L('Connect an agent')));
+const sentText = () => (state.agents.length ? L('Message copied. Paste it to your agent and it reads this.') : L('Everything is copied. Paste it into any agent.'));
 
 const panes = {
   picks: {
-    label: 'Notes',
+    label: L('Notes'),
     count: () => state.picks.length,
     key: () => [state.agents, state.connected, state.picks.map((p) => [p.id, p.state])],
     draw: () =>
@@ -880,44 +888,44 @@ const panes = {
         ? [agentLine(), ...state.picks.map((p) => {
             const comp = p.chain?.find((c) => c.at && /^[A-Z]/.test(c.name)) ?? p.chain?.find((c) => /^[A-Z]/.test(c.name));
             const sent = p.state !== 'draft';
-            const note = h('textarea', { 'aria-label': 'What should change', placeholder: 'What should change here?', oninput: (e) => notes.set(p.id, e.target.value) });
+            const note = h('textarea', { 'aria-label': L('What should change'), placeholder: L('What should change here?'), oninput: (e) => notes.set(p.id, e.target.value) });
             note.value = notes.get(p.id) ?? p.note;
             return h('article', { class: 'card' },
-              h('header', {}, h('h2', {}, { errors: () => `${p.errors.length} errors`, steps: () => `${p.steps.length} recorded ${p.steps.length === 1 ? 'step' : 'steps'}`, sketch: () => 'Drawing' }[p.kind]?.() ?? (comp?.name ?? p.element.match(/^<([\w-]+)/)?.[1])), sent && h('span', { class: `pill ${p.state === 'received' ? 'good' : 'agent'}` }, p.state === 'received' ? 'Agent has read it' : 'Not read yet')),
+              h('header', {}, h('h2', {}, { errors: () => L`${p.errors.length} errors`, steps: () => L`${p.steps.length} recorded ${p.steps.length === 1 ? L('step') : L('steps')}`, sketch: () => L('Drawing') }[p.kind]?.() ?? (comp?.name ?? p.element.match(/^<([\w-]+)/)?.[1])), sent && h('span', { class: `pill ${p.state === 'received' ? 'good' : 'agent'}` }, p.state === 'received' ? L('Agent has read it') : L('Not read yet'))),
               p.source && h('div', { class: 'path' }, p.source),
-              p.steps && h('ol', { class: 'steps' }, p.steps.map((s) => h('li', {}, h('b', {}, s.do), ` ${s.target ? (s.target.name ?? s.target.label ?? s.target.css ?? s.target.role) : ''}`, s.value !== undefined && h('span', { class: 'dim' }, ` ${s.value}`)))),
+              p.steps && h('ol', { class: L('steps') }, p.steps.map((s) => h('li', {}, h('b', {}, s.do), ` ${s.target ? (s.target.name ?? s.target.label ?? s.target.css ?? s.target.role) : ''}`, s.value !== undefined && h('span', { class: 'dim' }, ` ${s.value}`)))),
               p.text && h('div', { class: 'dim' }, `“${p.text.slice(0, 90)}”`),
               sent ? h('p', {}, p.note) : note,
               h('div', { class: 'row' },
-                !sent && h('button', { class: 'primary', onclick: () => cmd('sendPick', { id: p.id, note: note.value }).then(() => toast(sentText())) }, state.agents.length ? 'Send' : 'Copy for agent'),
-                (sent || state.agents.length > 0) && h('button', { class: 'quiet', onclick: () => cmd('copyPick', { id: p.id, note: sent ? p.note : note.value }).then(() => toast('Copied')) }, 'Copy'),
-                p.steps && h('button', { class: 'quiet', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = 'Running…'; const r = await cmd('replay', { id: p.id }); b.disabled = false; b.textContent = 'Run again'; toast(r?.error ?? `${r.done} steps done`); } }, 'Run again'),
-                p.shot && h('button', { class: 'quiet', onclick: () => cmd('showShot', { id: p.id }) }, 'Screenshot'),
-                h('button', { class: 'quiet push', onclick: () => cmd('dropPick', { id: p.id }) }, 'Remove')));
+                !sent && h('button', { class: 'primary', onclick: () => cmd('sendPick', { id: p.id, note: note.value }).then(() => toast(sentText())) }, state.agents.length ? L('Send') : L('Copy for agent')),
+                (sent || state.agents.length > 0) && h('button', { class: 'quiet', onclick: () => cmd('copyPick', { id: p.id, note: sent ? p.note : note.value }).then(() => toast(L('Copied'))) }, L('Copy')),
+                p.steps && h('button', { class: 'quiet', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = L('Running…'); const r = await cmd('replay', { id: p.id }); b.disabled = false; b.textContent = L('Run again'); toast(r?.error ?? L`${r.done} steps done`); } }, L('Run again')),
+                p.shot && h('button', { class: 'quiet', onclick: () => cmd('showShot', { id: p.id }) }, L('Screenshot')),
+                h('button', { class: 'quiet push', onclick: () => cmd('dropPick', { id: p.id }) }, L('Remove'))));
           })]
-        : [h('div', { class: 'guide' }, h('h2', {}, 'Point, don’t describe'),
-            h('ol', {}, h('li', {}, h('b', {}, 'Press Show agent'), ' and click anything on the page, such as a button that looks wrong.'), h('li', {}, h('b', {}, 'Write what should change'), ' in the box that opens.'), h('li', {}, h('b', {}, 'Send, then paste into your agent'), '. What it needs is already on your clipboard.')),
-            h('p', { class: 'dim' }, 'Your agent gets your note, a picture, the styles and, for a React app running on this computer, the component with its file and line. It can go straight to the right code.'),
+        : [h('div', { class: 'guide' }, h('h2', {}, L('Point, don’t describe')),
+            h('ol', {}, h('li', {}, h('b', {}, L('Press Show agent')), L(' and click anything on the page, such as a button that looks wrong.')), h('li', {}, h('b', {}, L('Write what should change')), L(' in the box that opens.')), h('li', {}, h('b', {}, L('Send, then paste into your agent')), L('. What it needs is already on your clipboard.'))),
+            h('p', { class: 'dim' }, L('Your agent gets your note, a picture, the styles and, for a React app running on this computer, the component with its file and line. It can go straight to the right code.')),
             agentLine(),
-            h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: () => showSketch() }, 'Draw on a screenshot'), h('button', { class: 'quiet', onclick: () => cmd('record').then((r) => r?.error && toast(r.error)) }, 'Record steps')))]
+            h('div', { class: 'row' }, h('button', { class: 'quiet', onclick: () => showSketch() }, L('Draw on a screenshot')), h('button', { class: 'quiet', onclick: () => cmd('record').then((r) => r?.error && toast(r.error)) }, L('Record steps'))))]
   },
   issues: {
-    label: 'Issues',
+    label: L('Issues'),
     bad: true,
     count: () => state.errors.length,
     key: () => state.errors.map((e) => [e.seq, e.count]),
     draw: () =>
       state.errors.length
-        ? [h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => cmd('sendErrors').then(() => toast('Errors sent')) }, 'Send all'), h('button', { class: 'quiet', onclick: () => cmd('clearErrors') }, 'Clear')),
+        ? [h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => cmd('sendErrors').then(() => toast(L('Errors sent'))) }, L('Send all')), h('button', { class: 'quiet', onclick: () => cmd('clearErrors') }, L('Clear'))),
             ...state.errors.map((e) => h('article', { class: 'card' }, h('div', { class: 'row' }, h('span', { class: 'pill bad' }, e.kind), e.count > 1 && h('span', { class: 'dim' }, `×${e.count}`)), h('pre', {}, e.text)))]
-        : empty('No issues', 'Console, network, GraphQL and build errors of this tab show up here.')
+        : empty(L('No issues'), L('Console, network, GraphQL and build errors of this tab show up here.'))
   },
   graphql: {
-    label: 'Requests',
+    label: L('Requests'),
     count: () => 0,
     key: () => [sift.value, state.requests.map((r) => [r.seq, r.status, r.ms]), state.mocks.map((m) => [m.operation, m.mode])],
     draw: () => {
-      if (!state.requests.length) return empty('No requests yet', 'GraphQL and REST calls of this tab appear here with what was sent and returned. You can also fake their response.');
+      if (!state.requests.length) return empty(L('No requests yet'), L('GraphQL and REST calls of this tab appear here with what was sent and returned. You can also fake their response.'));
       const words = sift.value.toLowerCase().split(/\s+/).filter(Boolean);
       const list = state.requests.filter((r) => words.every((w) => `${r.op} ${r.status}`.toLowerCase().includes(w)));
       return [sift, ...(list.length ? list : []).map((r) => {
@@ -930,52 +938,52 @@ const panes = {
             r.url && h('div', { class: 'path' }, r.url),
             r.variables.length > 0 && h('pre', {}, pretty(r.variables.length === 1 ? r.variables[0] : r.variables)),
             r.body && h('pre', { class: 'dim' }, pretty(r.body)),
-            h('div', { class: 'row' }, h('button', { class: 'quiet', title: 'Includes your cookies, share with care', onclick: () => cmd('curl', { seq: r.seq }).then((ok) => toast(ok ? 'Copied with your cookies. Share with care.' : 'This request can no longer be copied')) }, 'Copy as cURL')), h('div', { class: 'row fake' }, h('span', { class: 'dim' }, 'Fake response'), ...['error', 'empty', 'slow'].map((m) => h('button', { class: 'quiet', onclick: () => cmd('mock', { ...target, mode: mock?.mode === m ? null : m }).then(() => toast(mock?.mode === m ? 'Mock removed' : `${r.op}: ${m}. Reload to see it.`)) }, mock?.mode === m ? `Stop ${m}` : m)))));
-      }), ...(list.length ? [] : [h('p', { class: 'dim' }, 'No request matches.')])];
+            h('div', { class: 'row' }, h('button', { class: 'quiet', title: L('Includes your cookies, share with care'), onclick: () => cmd('curl', { seq: r.seq }).then((ok) => toast(ok ? L('Copied with your cookies. Share with care.') : L('This request can no longer be copied'))) }, L('Copy as cURL'))), h('div', { class: 'row fake' }, h('span', { class: 'dim' }, L('Fake response')), ...['error', 'empty', 'slow'].map((m) => h('button', { class: 'quiet', onclick: () => cmd('mock', { ...target, mode: mock?.mode === m ? null : m }).then(() => toast(mock?.mode === m ? L('Mock removed') : L`${r.op}: ${m}. Reload to see it.`)) }, mock?.mode === m ? L`Stop ${m}` : m)))));
+      }), ...(list.length ? [] : [h('p', { class: 'dim' }, L('No request matches.'))])];
     }
   },
   storage: {
-    label: 'Storage',
+    label: L('Storage'),
     count: () => 0,
     key: () => [stored, state.tabs.find((t) => t.id === state.active)?.url],
     draw: () => {
       loadStored();
-      const names = { cookie: 'Cookies', local: 'Local storage', session: 'Session storage' };
+      const names = { cookie: L('Cookies'), local: 'Local storage', session: 'Session storage' };
       const save = async (row, value) => {
         const r = await cmd('setStorage', { ...row, value });
-        toast(r?.error ?? 'Saved. Reload if the page reads it only once.');
+        toast(r?.error ?? L('Saved. Reload if the page reads it only once.'));
         loadStored(true);
       };
       return Object.entries(names).flatMap(([area, title]) => {
         const rows = stored.filter((s) => s.area === area);
         return [h('h2', { class: 'part' }, title, h('span', { class: 'n' }, String(rows.length))),
           ...rows.map((s) => {
-            const box = h('textarea', { 'aria-label': `Value of ${s.key}`, spellcheck: 'false' });
+            const box = h('textarea', { 'aria-label': L`Value of ${s.key}`, spellcheck: 'false' });
             box.value = pretty(s.value);
             box.rows = Math.min(14, box.value.split('\n').length + 1);
             return fold(`s${area}${s.key}`, [h('span', {}, s.key), h('span', { class: 'dim cut' }, s.value.slice(0, 60))], h('div', {}, box, h('div', { class: 'row' },
-              h('button', { class: 'primary', onclick: () => save({ area, key: s.key }, box.value === pretty(s.value) ? s.value : box.value) }, 'Save'),
-              h('button', { class: 'quiet', onclick: () => navigator.clipboard.writeText(s.value).then(() => toast('Copied')) }, 'Copy'),
-              h('button', { class: 'quiet push', onclick: () => cmd('dropStorage', { area, key: s.key }).then(() => loadStored(true)) }, 'Delete'))));
+              h('button', { class: 'primary', onclick: () => save({ area, key: s.key }, box.value === pretty(s.value) ? s.value : box.value) }, L('Save')),
+              h('button', { class: 'quiet', onclick: () => navigator.clipboard.writeText(s.value).then(() => toast(L('Copied'))) }, L('Copy')),
+              h('button', { class: 'quiet push', onclick: () => cmd('dropStorage', { area, key: s.key }).then(() => loadStored(true)) }, L('Delete')))));
           }),
-          h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); const f = e.currentTarget; save({ area, key: f.key.value.trim() }, f.value.value); } }, field('key', { placeholder: 'Name' }), field('value', { placeholder: 'Value' }), h('button', { class: 'quiet' }, 'Add'))];
+          h('form', { class: 'row', onsubmit: (e) => { e.preventDefault(); const f = e.currentTarget; save({ area, key: f.key.value.trim() }, f.value.value); } }, field('key', { placeholder: L('Name') }), field('value', { placeholder: L('Value') }), h('button', { class: 'quiet' }, L('Add')))];
       });
     }
   },
   tests: {
-    label: 'Tests',
+    label: L('Tests'),
     count: () => 0,
     key: () => [state.progress, state.canLoadTests],
     draw: () => {
       const p = state.progress;
-      if (!p && state.canLoadTests) return [...empty('Test results are not loaded', 'Your config.mjs reads them from a folder. macOS may ask for permission once.'), h('button', { class: 'primary', onclick: () => cmd('allowFolders') }, 'Load results')];
-      if (!p) return empty('No test run', 'Return your test progress from config.mjs to follow it here.');
+      if (!p && state.canLoadTests) return [...empty(L('Test results are not loaded'), L('Your config.mjs reads them from a folder. macOS may ask for permission once.')), h('button', { class: 'primary', onclick: () => cmd('allowFolders') }, L('Load results'))];
+      if (!p) return empty(L('No test run'), L('Return your test progress from config.mjs to follow it here.'));
       const n = (s) => p.rows.filter((r) => r.status === s).length;
       const ok = h('i');
       const bad = h('i', { class: 'bad' });
       ok.style.width = `${(n('pass') / (p.total || 1)) * 100}%`;
       bad.style.width = `${(n('fail') / (p.total || 1)) * 100}%`;
-      return [h('article', { class: 'card' }, h('header', {}, h('h2', {}, p.title), h('span', { class: `pill ${p.running ? 'agent' : ''}` }, p.running ? 'Running' : 'Finished')), h('div', { class: 'meter' }, ok, bad), h('div', { class: 'dim' }, `${n('pass')} passed, ${n('fail')} failed, ${p.total} total`)),
+      return [h('article', { class: 'card' }, h('header', {}, h('h2', {}, p.title), h('span', { class: `pill ${p.running ? 'agent' : ''}` }, p.running ? L('Running') : L('Finished'))), h('div', { class: 'meter' }, ok, bad), h('div', { class: 'dim' }, L`${n('pass')} passed, ${n('fail')} failed, ${p.total} total`)),
         ...p.rows.slice().sort((a, b) => ['running', 'fail'].includes(b.status) - ['running', 'fail'].includes(a.status)).map((r) => h('article', { class: 'card' }, h('div', { class: 'row' }, h('b', {}, r.id), h('span', { class: `pill push ${{ pass: 'good', fail: 'bad', running: 'agent' }[r.status] ?? ''}` }, r.status)), r.title && h('div', { class: 'dim' }, r.title), r.status === 'fail' && r.note && noteOf(r.note)))];
     }
   }
@@ -1073,8 +1081,11 @@ window.pair.on('panel', (name) => ({ sketch: showSketch, history: showHistory, d
 window.pair.on('thumb', ({ id, src }) => {
   thumbs.set(id, src);
   const img = document.querySelector(`.cell[data-id="${id}"] :is(.view, .still) > img`);
+  if (img?.parentElement.querySelector('.nap')) {
+    thumbs.set(id, src);
+    return draw();
+  }
   if (img) img.src = src;
-  img?.parentElement.querySelector('.nap')?.remove();
 });
 document.addEventListener('keydown', (e) => e.key === 'Escape' && mode && hide());
 document.body.classList.toggle('mac', window.pair.mac);

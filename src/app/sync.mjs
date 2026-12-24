@@ -1,3 +1,4 @@
+import '../ui/lang.js';
 import { app, dialog } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
@@ -91,7 +92,7 @@ export function createSync({ onChange }) {
 
   async function pull() {
     const s = saved.get();
-    if (!existsSync(s.folder)) throw new Error('The sync folder is not there. Is the drive connected?');
+    if (!existsSync(s.folder)) throw new Error(L('The sync folder is not there. Is the drive connected?'));
     const names = (await readdir(s.folder)).filter((n) => /^pair-[\w-]+\.json$/.test(n) && n !== basename(fileOf(s)));
     const others = [];
     for (const name of names.slice(0, 20)) {
@@ -100,7 +101,7 @@ export function createSync({ onChange }) {
       if (info.size > 20_000_000) continue;
       const data = await readFile(path, 'utf8').then(JSON.parse).catch(() => null);
       if (data?.app !== 'pair-browser' || data.version !== 1) continue;
-      others.push({ name: str(data.name, 60) || 'Another computer', at: info.mtimeMs, items: Object.fromEntries(Object.keys(KINDS).map((k) => [k, trusted(k, data.items?.[k])])) });
+      others.push({ name: str(data.name, 60) || L('Another computer'), at: info.mtimeMs, items: Object.fromEntries(Object.keys(KINDS).map((k) => [k, trusted(k, data.items?.[k])])) });
     }
     if (saved.get().folder !== s.folder) return;
     const changed = settle(others);
@@ -140,7 +141,7 @@ export function createSync({ onChange }) {
       return run();
     },
     async choose(win) {
-      const { filePaths } = await dialog.showOpenDialog(win, { message: 'Choose a folder that your cloud drive keeps on all your computers', defaultPath: cloudFolders()[0], properties: ['openDirectory', 'createDirectory'] });
+      const { filePaths } = await dialog.showOpenDialog(win, { message: L('Choose a folder that your cloud drive keeps on all your computers'), defaultPath: cloudFolders()[0], properties: ['openDirectory', 'createDirectory'] });
       if (filePaths[0]) await this.use(filePaths[0]);
     },
     stop() {

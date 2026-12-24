@@ -1,3 +1,4 @@
+import '../ui/lang.js';
 import { config } from './config.mjs';
 import { store } from './daily.mjs';
 
@@ -20,10 +21,10 @@ export function startWith(id) {
 }
 export function saveProfile({ id, label, isPrivate, color }) {
   const name = String(label ?? '').trim().slice(0, 40);
-  if (!name) return { error: 'Give the profile a name.' };
+  if (!name) return { error: L('Give the profile a name.') };
   const now = allProfiles();
-  if (id && !now.some((p) => p.id === id)) return { error: 'This profile was deleted.' };
-  if (now.some((p) => p.id !== id && p.label.toLowerCase() === name.toLowerCase())) return { error: `There is already a profile called ${name}.` };
+  if (id && !now.some((p) => p.id === id)) return { error: L('This profile was deleted.') };
+  if (now.some((p) => p.id !== id && p.label.toLowerCase() === name.toLowerCase())) return { error: L`There is already a profile called ${name}.` };
   const list = own.get();
   const mine = !id || list.some((p) => p.id === id);
   const kept = id ? now.find((p) => p.id === id).color : COLORS[(list.length + config.profiles.length) % COLORS.length];
@@ -44,7 +45,7 @@ export function saveEnvironment({ label, url }) {
   try {
     origin = new URL(/^https?:\/\//.test(url) ? url : `${/^(localhost|127\.)/.test(url) ? 'http' : 'https'}://${url}`).origin;
   } catch {
-    return { error: 'That is not a web address.' };
+    return { error: L('That is not a web address.') };
   }
   places.set([...places.get().filter((e) => e.url !== origin), { label: String(label ?? '').trim().slice(0, 40) || new URL(origin).host, url: origin }]);
   return {};
