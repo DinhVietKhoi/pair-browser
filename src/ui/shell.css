@@ -238,12 +238,8 @@ body.grid main { grid-template-columns: minmax(0, 1fr); }
 #panes { gap: 0; }
 #panes button { flex: 1 1 auto; padding: 7px 3px; font-size: 12.5px; }
 @media (max-width: 1180px) { #panes button { padding: 7px 1px; font-size: 12px; } }
-@media (max-width: 1120px) { #sizes { display: none; } }
-@media (max-width: 1000px) { #pick span { display: none; } #pick { padding: 0 11px; } }
 .card > .row .quiet { padding-inline: 6px; } .card > .row .primary { padding-inline: 10px; }
 .agentline { flex-wrap: wrap; }
-@media (max-width: 1240px) { #sizes { display: none; } }
-@media (max-width: 1440px) { body:has(#rec:not([hidden]), #update:not([hidden])) #sizes { display: none; } }
 
 .who-is { --tint: var(--soft); display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: color-mix(in srgb, var(--tint) 20%, var(--panel)); color: color-mix(in srgb, var(--tint) 55%, var(--ink)); font-weight: 700; }
 .who-is img { width: 100%; height: 100%; object-fit: cover; }
@@ -313,14 +309,12 @@ input.switch:checked::after { translate: 14px; }
 #agents i { width: 8px; height: 8px; flex: none; border-radius: 50%; border: 1.5px solid var(--soft); }
 #agents.live { color: var(--ink); }
 #agents.live i { border: 0; background: var(--good); }
-@media (max-width: 1240px) { #agents span { display: none; } }
 #here { padding: 6px 2px 10px; border-bottom: 1px solid var(--line); }
 #here .agentline b { color: var(--ink); }
 #here .agentline .push { margin-left: auto; }
 .option.tall { flex-direction: column; align-items: stretch; }
 .picks { display: flex; flex-wrap: wrap; gap: 6px; }
 
-@media (max-width: 1000px) { body:has(#rec:not([hidden]), #update:not([hidden])) :is(#agents, #gridby) { display: none; } }
 body > header { background: var(--shell); }
 #veil { position: fixed; inset: 84px 0 0; z-index: 4; }
 #veil.dim { background: light-dark(#1c183052, #0009); }
@@ -352,7 +346,6 @@ body.float .cell .view.page { background: transparent; }
 #tools { display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px; color: var(--soft); white-space: nowrap; flex: none; }
 #tools:hover { background: var(--raised); color: var(--ink); }
 #tools svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
-@media (max-width: 1100px) { #tools span { display: none; } }
 #ungrid { flex: none; white-space: nowrap; }
 #drop.tools { left: auto; right: 10px; translate: none; width: min(520px, 100% - 20px); max-height: calc(100vh - 110px); overflow: auto; }
 .tools .option { justify-content: flex-start; gap: 14px; }
@@ -373,8 +366,6 @@ body.float .cell .view.page { background: transparent; }
 #agents span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team .chip { display: flex; gap: 5px; align-items: center; }
 .team .chip .cut { max-width: 150px; }
-@media (max-width: 1240px) { body:has(#rec:not([hidden]), #update:not([hidden])) :is(#pick span, #tools span) { display: none; } }
-@media (max-width: 1000px) { body:has(#rec:not([hidden]), #update:not([hidden])) #ungrid { display: none; } }
 .bunch { --tint: var(--soft); display: flex; align-items: center; gap: 6px; flex: none; height: 28px; padding: 0 10px; border-radius: 9px; font-size: 12.5px; font-weight: 600; white-space: nowrap; color: var(--ink); background: color-mix(in srgb, var(--tint) 16%, var(--shell)); border: 1px solid color-mix(in srgb, var(--tint) 45%, transparent); -webkit-app-region: no-drag; }
 .bunch:hover { background: color-mix(in srgb, var(--tint) 28%, var(--shell)); }
 .bunch.open { background: color-mix(in srgb, var(--tint) 34%, var(--shell)); }
@@ -387,12 +378,11 @@ body.float .cell .view.page { background: transparent; }
 #pins [aria-pressed=true], .pin[aria-pressed=true] { color: var(--agent); background: color-mix(in srgb, var(--agent) 14%, transparent); }
 .tools .pin { margin-left: -6px; }
 .pin[aria-pressed=true] svg { fill: color-mix(in srgb, currentColor 35%, transparent); }
-@media (max-width: 1240px) { #pins { display: none; } }
-@media (max-width: 1500px) { body:has(#rec:not([hidden]), #update:not([hidden])) #pins { display: none; } }
-@media (max-width: 1560px) {
-  body.grid:has(#pins:not([hidden])) #sizes { display: none; }
-  body:has(#pins > :nth-child(5)) :is(#tools span, #agents span, #pick span) { display: none; }
-}
-@media (max-width: 1400px) {
-  body:has(#pins:not([hidden])) :is(#sizes, #tools span, #agents span, #pick span) { display: none; }
-}
+.bar > :not(#address) { flex-shrink: 0; }
+#address { min-width: 240px; }
+.tight-1 :is(#sizes, #agents span) { display: none; }
+.tight-2 :is(#tools span, #pick span) { display: none; }
+.tight-2 #pick { padding: 0 11px; }
+.tight-3 :is(#pins, #agents) { display: none; }
+.tight-4 #address { min-width: 130px; }
+.tight-5 :is(#gridby, #ungrid) { display: none; }

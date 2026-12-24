@@ -322,6 +322,15 @@ export class Tab extends EventEmitter {
       }));
   }
 
+  happened(since) {
+    const site = (u) => new URL(u).hostname.split('.').slice(-2).join('.');
+    const home = URL.canParse(this.wc.getURL()) ? site(this.wc.getURL()) : null;
+    const list = this.requests
+      .filter((r) => r.seq > since && (r.gql || r.failed || r.status >= 400 || site(r.url) === home))
+      .map((r) => `${r.gql?.length ? r.gql.map((g) => g.op).join(', ') : `${r.method} ${new URL(r.url).pathname.slice(0, 100)}`} ${r.failed ?? r.status ?? 'pending'}${r.errors.length ? ' ERROR: ' + r.errors.join('; ') : ''}`);
+    return list.length > 30 ? [...list.slice(0, 30), `… ${list.length - 30} more`] : list;
+  }
+
   async showCursor(at, { click = false } = {}) {
     if (!this.owner) return;
     const size = this.viewport ?? this.area ?? { width: 1280, height: 800 };
@@ -568,7 +577,7 @@ export class Tab extends EventEmitter {
       removed: cap(removed, 12),
       ...(this.dialogs.length && { dialogs: this.dialogs }),
       ...(toast.list.length && { toasts: toast.list }),
-      requests: this.listRequests({ since: mark }).map((r) => `${r.op} ${r.status}${r.errors ? ' ERROR: ' + r.errors.join('; ') : ''}`),
+      requests: this.happened(mark),
       ...(this.errors.some((e) => e.seq > mark) && { errors: this.errors.filter((e) => e.seq > mark).map((e) => `${e.kind}: ${e.text.slice(0, 300)}`) }),
       mark
     };
