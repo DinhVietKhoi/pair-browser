@@ -113,7 +113,7 @@ export function createUpdater(changed) {
   const look = async () => {
     if (phase !== 'new') return;
     const r = await net.fetch(FEED, { headers: { accept: 'application/vnd.github+json' }, credentials: 'omit' });
-    if (!r.ok) return;
+    if (!r.ok) throw new Error(`GitHub answered ${r.status}`);
     found = newest(await r.json(), app.getVersion());
     changed();
   };
@@ -137,7 +137,11 @@ export function createUpdater(changed) {
       if (!app.isPackaged && !process.env.PAIR_RELEASES) return;
       const quietly = () => look().catch(() => {});
       setTimeout(quietly, process.env.PAIR_RELEASES ? 0 : 10_000);
-      setInterval(quietly, 12 * 3600_000);
+      setInterval(quietly, 3600_000);
+    },
+    async check() {
+      await look();
+      return found && { version: found.version };
     },
     state: () => found && { version: found.version, phase, percent },
     async next() {

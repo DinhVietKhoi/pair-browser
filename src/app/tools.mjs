@@ -27,7 +27,7 @@ async function bookmarksOf(name) {
   return found;
 }
 
-export function toolsMenu({ win, tab, addBookmarks, notify, sleepNow, clearHistory, reopen, makeDefault, pip, reader, translate, record, sketch, react, pdf, sync }) {
+export function toolsMenu({ win, tab, addBookmarks, notify, sleepNow, clearHistory, reopen, makeDefault, pip, reader, translate, record, sketch, react, pdf, sync, checkUpdate }) {
   const page = tab && /^https?:/.test(tab.wc.getURL()) ? tab : null;
   const origin = page && new URL(page.wc.getURL()).origin;
   const run = (fn) => () => Promise.resolve(fn()).catch((e) => notify(e.message));
@@ -71,6 +71,7 @@ export function toolsMenu({ win, tab, addBookmarks, notify, sleepNow, clearHisto
     }) })) },
     { label: 'Sync Between Computers', click: sync },
     { label: 'Clear History…', click: clearHistory },
-    { label: 'Make Default Browser', enabled: app.isPackaged, click: makeDefault }
+    { label: 'Make Default Browser', enabled: app.isPackaged, click: makeDefault },
+    { label: `Check for Updates (${app.getVersion()})`, click: checkUpdate }
   ]).popup();
 }

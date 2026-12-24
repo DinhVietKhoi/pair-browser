@@ -1008,7 +1008,7 @@ const commands = {
     if (text) wc.findInPage(text, { findNext: !next, forward: !back });
     else wc.stopFindInPage('keepSelection');
   },
-  menu: () => toolsMenu({ win, tab: tabs.get(active), addBookmarks, notify, sleepNow: () => sleepIdle(0), clearHistory: () => clearHistory(win), reopen, makeDefault, pip: () => commands.pip(), sketch: () => openPanel('sketch'), sync: () => openPanel('sync'), pdf: () => commands.pdf(), ...Object.fromEntries(['reader', 'translate', 'record', 'react'].map((name) => [name, async () => { const r = await commands[name](); if (r?.error) notify(r.error); }])) }),
+  menu: () => toolsMenu({ win, tab: tabs.get(active), addBookmarks, notify, sleepNow: () => sleepIdle(0), clearHistory: () => clearHistory(win), reopen, makeDefault, pip: () => commands.pip(), sketch: () => openPanel('sketch'), sync: () => openPanel('sync'), pdf: () => commands.pdf(), checkUpdate: () => commands.checkUpdate(), ...Object.fromEntries(['reader', 'translate', 'record', 'react'].map((name) => [name, async () => { const r = await commands[name](); if (r?.error) notify(r.error); }])) }),
   pip: async () => {
     const tab = tabs.get(active);
     if (!tab || blank(tab)) return;
@@ -1158,6 +1158,14 @@ const commands = {
     return ads.on;
   },
   getUpdate: () => updater.next(),
+  async checkUpdate() {
+    try {
+      const next = await updater.check();
+      notify(next ? `Version ${next.version} is available. Press Update in the toolbar.` : `Version ${app.getVersion()} is the latest`);
+    } catch (e) {
+      notify(`Could not check for updates: ${e.message}`);
+    }
+  },
   copyConnect: () => clipboard.writeText(connect),
   showShot: ({ id }) => {
     const p = picks.find((x) => x.id === id);

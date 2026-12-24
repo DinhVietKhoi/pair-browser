@@ -557,6 +557,8 @@ test('unread notes say whether an agent is there and survive a restart', async (
 test('a newer version is offered', async () => {
   await until('offer', async () => (await state()).update?.version === '99.1.0');
   assert.equal(await ui(`document.getElementById('update').textContent`), 'Update to 99.1.0');
+  await ui(`window.pair.cmd('checkUpdate')`);
+  await until('the answer', () => ui(`/99\\.1\\.0 is available/.test(document.getElementById('toast').textContent)`));
 });
 
 test('no label is cut off or spills out of its button', async () => {
