@@ -1,0 +1,22 @@
+name: bench
+on:
+  push:
+    branches: [bench]
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci && node scripts/bundle.mjs
+      - run: npx -y chrome-devtools-mcp@1.17.0 --version
+      - run: xvfb-run -a -s "-screen 0 1920x1200x24" node bench/compare.mjs pair
+        env: { PAIR_SCREEN: '1' }
+        if: always()
+      - run: xvfb-run -a -s "-screen 0 1920x1200x24" node bench/compare.mjs chrome
+        env: { CDM: '1.17.0' }
+        if: always()
