@@ -236,9 +236,12 @@ test('profiles are edited, show who is signed in and can keep their tabs apart',
   await until('back again', async () => (await state()).profile === 'default');
   assert.equal(await blanks(), before, 'the empty tab is used again');
   await cmd('saveProfile', { id: 'default', label: 'Default' });
-  await cmd('activate', { id: (await state()).tabs.find((t) => t.url.endsWith('/google-in')).id });
-  await cmd('close', { id: (await state()).active });
-  await cmd('activate', { id: (await state()).tabs.findLast((t) => t.url.endsWith('/me')).id });
+  await cmd('switchProfile', { id });
+  const left = await until('the tabs of Boss', async () => (await state()).tabs.find((t) => t.label === 'Boss' && t.url.endsWith('/google-in')));
+  await cmd('close', { id: left.id });
+  await cmd('switchProfile', { id: 'default' });
+  const me = await until('the tabs of Default', async () => (await state()).tabs.findLast((t) => t.label === 'Default' && t.url.endsWith('/me')));
+  await cmd('activate', { id: me.id });
 });
 
 test('a profile moves to its own window, joins the grid, splits again and comes home', async () => {
@@ -291,14 +294,17 @@ test('the tools say what they do, and the side panel closes and opens', async ()
 test('closing tabs never touches the tabs of another profile', async () => {
   const { id } = (await state()).profiles.find((p) => p.label === 'Boss');
   await cmd('switchProfile', { id });
+  await until('Boss', async () => (await state()).profile === id);
+  const others = (await state()).profiles.find((p) => p.id === 'default').tabs;
   for (const t of (await state()).tabs.filter((t) => t.label === 'Boss' && t.url)) await cmd('close', { id: t.id });
   await until('still in the profile', async () => {
     const s = await state();
     return s.profile === id && s.tabs.length > 0 && s.tabs.every((t) => t.label === 'Boss' && !t.url);
   });
   await cmd('switchProfile', { id: 'default' });
-  await until('the others are here', async () => (await state()).tabs.some((t) => t.url.endsWith('/me')));
-  await cmd('activate', { id: (await state()).tabs.findLast((t) => t.url.endsWith('/me')).id });
+  const kept = await until('the others are here', async () => (await state()).tabs.findLast((t) => t.label === 'Default' && t.url.endsWith('/me')));
+  assert.equal((await state()).profiles.find((p) => p.id === 'default').tabs, others);
+  await cmd('activate', { id: kept.id });
 });
 
 test('the grid shows one page at three sizes', async () => {
@@ -871,10 +877,14 @@ test('tabs show a profile colour only when several profiles are open', async () 
 
 test('open tabs come back after a restart, only the active one is loaded', async () => {
   await sleep(1000);
+  const web = (await state()).tabs.find((t) => t.url && !t.agent);
+  assert.ok(web);
+  await cmd('activate', { id: web.id });
+  await sleep(500);
   const before = (await state()).tabs.filter((t) => t.url).map((t) => t.url);
   await stop();
   assert.ok(existsSync(join(home, 'session.json')));
-  assert.equal(JSON.parse(readFileSync(join(home, 'session.json'), 'utf8')).tabs.length, before.length);
+  assert.equal(JSON.parse(readFileSync(join(home, 'session.json'), 'utf8')).tabs.filter((t) => t.partition === 'persist:user').length, before.length);
   await start();
   await until('restored', async () => (await state()).tabs.length === before.length);
   const tabs = (await state()).tabs;

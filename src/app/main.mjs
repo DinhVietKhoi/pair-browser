@@ -984,7 +984,7 @@ const commands = {
   },
   sets: () => listSets().map((s) => ({ label: s.label, n: s.tabs.length, titles: s.tabs.map((t) => t.title || t.url) })),
   saveSet: ({ label }) =>
-    saveSet(label, ordered().filter((t) => !t.owner && !t.temporary && (t.url ?? t.wc.getURL()).startsWith('http')).map((t) => ({ title: withoutSecrets(t.title ?? t.wc.getTitle()), url: withoutSecrets(t.url ?? t.wc.getURL()), partition: t.partition, label: t.label, isPrivate: t.isPrivate ?? t.private, icon: (t.icon ?? '').length < 12_000 ? t.icon : null }))),
+    saveSet(label, visible().filter((t) => !t.owner && !t.temporary && (t.url ?? t.wc.getURL()).startsWith('http')).map((t) => ({ title: withoutSecrets(t.title ?? t.wc.getTitle()), url: withoutSecrets(t.url ?? t.wc.getURL()), partition: t.partition, label: t.label, isPrivate: t.isPrivate ?? t.private, icon: (t.icon ?? '').length < 12_000 ? t.icon : null }))),
   dropSet: ({ label }) => dropSet(label),
   openSet: ({ label }) => {
     const known = new Set([USER, ...allProfiles().map((p) => p.partition)]);
@@ -1884,6 +1884,7 @@ app.whenReady().then(() => {
     sync.start();
     guard.start();
   }
+  const hidden = ['1', 'away'].includes(process.env.PAIR_HIDDEN);
   if (settings.get().restore === false) startTab();
   else if (!hidden || lastSession.get().tabs.length) restoreSession();
   setInterval(() => sleepIdle().catch(() => {}), 60_000);
