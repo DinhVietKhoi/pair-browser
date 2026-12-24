@@ -768,7 +768,7 @@ for (const lang of ['en', 'vi']) test(`no label is cut off or spills out of its 
     return bad;
   }; 0`);
   const found = [];
-  for (const [width, spacing] of [[900, 0], [1180, 0], [1200, 0], [1440, 0], [1920, 0], [900, 0.5], [1181, 0.5], [1440, 0.5]]) {
+  for (const [width, spacing] of [[900, 0], [1180, 0], [1200, 0], [1300, 0], [1440, 0], [1561, 0], [1920, 0], [900, 0.5], [1181, 0.5], [1440, 0.5]]) {
     await ui(`{ const wide = new CSSStyleSheet(); wide.replaceSync('body, button, .pill { letter-spacing: ${spacing}px !important }'); document.adoptedStyleSheets = [wide]; } 0`);
     if (spacing) assert.equal(await ui(`getComputedStyle(document.querySelector('#panes button')).letterSpacing`), `${spacing}px`);
     await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });

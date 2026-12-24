@@ -389,3 +389,10 @@ body.float .cell .view.page { background: transparent; }
 .pin[aria-pressed=true] svg { fill: color-mix(in srgb, currentColor 35%, transparent); }
 @media (max-width: 1240px) { #pins { display: none; } }
 @media (max-width: 1500px) { body:has(#rec:not([hidden]), #update:not([hidden])) #pins { display: none; } }
+@media (max-width: 1560px) {
+  body.grid:has(#pins:not([hidden])) #sizes { display: none; }
+  body:has(#pins > :nth-child(5)) :is(#tools span, #agents span, #pick span) { display: none; }
+}
+@media (max-width: 1400px) {
+  body:has(#pins:not([hidden])) :is(#sizes, #tools span, #agents span, #pick span) { display: none; }
+}
