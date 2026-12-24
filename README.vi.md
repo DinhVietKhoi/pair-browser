@@ -82,6 +82,15 @@ Ngoài ra còn giả response GraphQL (lỗi, rỗng, chậm) mà không sửa c
 
 Cùng một nhân nên trang nặng vẫn nặng, phần chênh nằm ở những thứ quanh nó. Chrome và Brave cũng cho tab ngủ được, phần đó chưa so.
 
+Mở nhiều tab thì có **lưới nhẹ**: trang đang dùng thì chạy, các trang còn lại là ảnh chụp và ngủ. Đo bằng bài Wikipedia, đang mở lưới:
+
+| | Chạy hết | Lưới nhẹ, tab đã ngủ |
+|---|---|---|
+| 20 tab | 2.243 MB | 406 MB |
+| 50 tab | 7.370 MB | 294 MB |
+
+Tab ngủ thì không làm gì cho tới khi bạn bấm vào. Tab chat hay dashboard thì bấm chuột phải vào tab, chọn **Keep Running in the Background**.
+
 ## Những gì nó không làm
 
 - Không có extension, passkey, và không xem được video DRM (Netflix, Spotify).

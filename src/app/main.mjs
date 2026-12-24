@@ -71,6 +71,10 @@ const updater = createUpdater(() => push());
 let full = null;
 let grid = null;
 let gridBy = 'tabs';
+let gridAll = [];
+let gridAt = 0;
+const PER_PAGE = 9;
+const stills = new Map();
 let cells = {};
 let shift = 0;
 let floating = false;
@@ -151,7 +155,7 @@ const notify = (text, path = null) => {
   chrome?.webContents.send('notice', { text, path: !!path });
 };
 const UNSAVED = `(() => {
-  const changed = [...document.querySelectorAll('input, textarea, select')].some((el) => el.type !== 'hidden' && (el.matches('[type=checkbox], [type=radio]') ? el.checked !== el.defaultChecked : el.matches('select') ? false : el.value !== el.defaultValue && el.type !== 'range'));
+  const changed = navigator.userActivation?.hasBeenActive !== false && [...document.querySelectorAll('input, textarea, select')].some((el) => el.type !== 'hidden' && (el.matches('[type=checkbox], [type=radio]') ? el.checked !== el.defaultChecked : el.matches('select') ? false : el.value !== el.defaultValue && el.type !== 'range'));
   const leave = document.createEvent('BeforeUnloadEvent');
   leave.initEvent('beforeunload', false, true);
   if (!changed) window.dispatchEvent(leave);
@@ -162,15 +166,27 @@ const UNSAVED = `(() => {
 const isDev = (tab) => !!tab.owner || !!tab.steps || !!tab.picking || hasReact(tab) || !!servers.get(tab.id) || agentMayOpen(tab.wc.getURL());
 
 async function sleepIdle(limit = sleepAfter()) {
-  const mustStay = (t) => t.closed || !tabs.has(t.id) || t.inflight.size || t.owner || t.floating || t.id === active || grid?.includes(t.id) || t.speed || t.steps || hasReact(t) || t.busy || t.picking || blank(t) || t.wc.isLoading() || t.wc.isCurrentlyAudible() || t.wc.isDevToolsOpened() || t.mocks.length || t.viewport || Date.now() - t.seen < limit;
+  const mustStay = (t) => t.closed || !tabs.has(t.id) || t.inflight.size || t.owner || t.floating || t.id === active || keeps(t) || (grid?.includes(t.id) && !isStill(t)) || t.speed || t.steps || hasReact(t) || t.busy || t.picking || blank(t) || t.wc.isLoading() || t.wc.isCurrentlyAudible() || t.wc.isDevToolsOpened() || t.mocks.length || t.viewport || Date.now() - t.seen < limit;
   for (const t of [...tabs.values()]) {
     if (mustStay(t)) continue;
     const page = await Promise.race([t.wc.executeJavaScript(UNSAVED).catch(() => null), new Promise((r) => setTimeout(r, 2000, null))]);
     if (page?.keep) t.busy = true;
     if (!page || mustStay(t)) continue;
-    asleep.set(t.id, { id: t.id, title: t.wc.getTitle(), url: t.wc.getURL(), partition: t.partition, label: t.label, isPrivate: t.private, temporary: t.temporary, pos: t.pos, pinned: t.pinned, icon: t.icon, seen: t.seen, kept: page.kept, entries: t.wc.navigationHistory.getAllEntries(), index: t.wc.navigationHistory.getActiveIndex() });
+    if (light() && !stills.has(t.id)) await snap(t);
+    asleep.set(t.id, { id: t.id, title: t.wc.getTitle(), url: t.wc.getURL(), partition: t.partition, label: t.label, isPrivate: t.private, temporary: t.temporary, pos: t.pos, keep: t.keep, pinned: t.pinned, icon: t.icon, seen: t.seen, kept: page.kept, entries: t.wc.navigationHistory.getAllEntries(), index: t.wc.navigationHistory.getActiveIndex() });
     closeTab(t.id, true);
   }
+}
+
+const keeps = (t) => !!t.keep || (settings.get().keep ?? []).includes(t.partition);
+const light = () => !!settings.get().light;
+const isStill = (t) => light() && !!grid?.includes(t.id) && t.id !== active && !isWatched(t) && !blank(t) && stills.has(t.id);
+async function snap(t) {
+  t.snapped = Date.now();
+  const src = await Promise.race([picture(t).catch(() => null), new Promise((r) => setTimeout(r, 3000, null))]);
+  if (!src || t.closed) return;
+  stills.set(t.id, src);
+  if (grid?.includes(t.id)) chrome.webContents.send('thumb', { id: t.id, src });
 }
 
 function wake(id, background = false) {
@@ -178,7 +194,7 @@ function wake(id, background = false) {
   if (!s) return;
   asleep.delete(id);
   const tab = newTab({ id, partition: s.partition, label: s.label, isPrivate: s.isPrivate, temporary: s.temporary, background, restore: (wc) => wc.navigationHistory.restore({ entries: s.entries ?? [{ url: s.url, title: s.title }], index: s.index ?? 0 }) });
-  Object.assign(tab, { pos: s.pos, pinned: s.pinned, icon: s.icon, waking: { kept: s.kept } });
+  Object.assign(tab, { pos: s.pos, keep: s.keep, pinned: s.pinned, icon: s.icon, waking: { kept: s.kept } });
   arrange();
 }
 
@@ -221,7 +237,7 @@ async function loadIcon(tab, urls) {
 
 function saveSession() {
   const list = ordered().filter((t) => !t.owner && !t.temporary && !t.wc?.isDestroyed() && (t.url ?? t.wc.getURL()).startsWith('http'));
-  lastSession.set({ tabs: list.map((t) => ({ title: withoutSecrets(t.title ?? t.wc.getTitle()), url: withoutSecrets(t.url ?? t.wc.getURL()), partition: t.partition, label: t.label, isPrivate: t.isPrivate ?? t.private, pinned: !!t.pinned })), active: list.findIndex((t) => t.id === active) });
+  lastSession.set({ tabs: list.map((t) => ({ title: withoutSecrets(t.title ?? t.wc.getTitle()), url: withoutSecrets(t.url ?? t.wc.getURL()), partition: t.partition, label: t.label, isPrivate: t.isPrivate ?? t.private, pinned: !!t.pinned, ...(t.keep && { keep: true }) })), active: list.findIndex((t) => t.id === active) });
 }
 
 function startTab() {
@@ -238,6 +254,7 @@ function restoreSession() {
   const id = [...asleep.keys()][at] ?? [...asleep.keys()].at(-1);
   if (id) wake(id);
   else startTab();
+  for (const t of [...asleep.values()]) if (keeps(t)) wake(t.id, true);
 }
 
 const TEST_PERMISSIONS = { 'clipboard-write': 'clipboard-sanitized-write', camera: 'media', microphone: 'media' };
@@ -335,7 +352,7 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
     }
     if (!owner && disposition === 'new-window' && /^(https?:|about:blank)/.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } } };
     if (/^https?:/.test(url) && (!owner || agentMayOpen(url))) {
-      const beside = !owner && gridBy === 'tabs' && grid?.length < 9 && grid.includes(tab.id) ? grid : null;
+      const beside = !owner && gridBy === 'tabs' && grid?.includes(tab.id) ? gridAll : null;
       const next = newTab({ partition, label, owner, isPrivate, temporary, background: !!beside || disposition === 'background-tab' });
       Object.assign(next, { openedBy: tab.id, agentName: tab.agentName, watched: owner ? () => next.id === active && win.isVisible() : undefined });
       next.open(url).catch(() => {});
@@ -430,6 +447,8 @@ function activate(id) {
   if (asleep.has(id)) return wake(id);
   const last = tabs.get(active);
   if (last) last.seen = Date.now();
+  if (last && last.id !== id) last.snapped = 0;
+  if (last && last.id !== id && !grid && settings.get().pauseMedia && !last.owner && !last.floating && !keeps(last)) last.wc.executeJavaScript("document.querySelectorAll('video, audio').forEach((m) => m.pause())").catch(() => {});
   const tab = tabs.get(id);
   if (!tab) return;
   active = id;
@@ -457,19 +476,19 @@ const anyTab = (id) => tabs.get(id) ?? asleep.get(id);
 const latest = (list) => list.reduce((best, t) => (!best || (t.seen ?? 0) > (best.seen ?? 0) ? t : best), null);
 
 function swapIn(tab) {
-  if (gridBy === 'tabs' && blank(tab) && !isWatched(tab) && grid.length < 9) return setGrid([...grid, tab.id]);
+  if (gridAll.includes(tab.id)) return setGrid(gridAll);
+  if (gridBy === 'tabs' && blank(tab) && !isWatched(tab)) return setGrid([...gridAll, tab.id]);
   if (gridBy !== 'profiles' || tab.owner || tab.temporary) return setGrid(null);
-  const old = grid.find((id) => anyTab(id) && samePerson(anyTab(id), tab));
+  const old = gridAll.find((id) => anyTab(id) && samePerson(anyTab(id), tab));
   if (old) cells[tab.id] = cells[old];
-  if (!old && grid.length >= 9) return setGrid(null);
-  setGrid(old ? grid.map((id) => (id === old ? tab.id : id)) : [...grid, tab.id]);
+  setGrid(old ? gridAll.map((id) => (id === old ? tab.id : id)) : [...gridAll, tab.id]);
 }
 
 function profileGrid() {
   const list = ordered().filter((t) => !t.owner && !t.temporary);
   const rows = allProfiles().map((p) => ({ p, mine: list.filter((t) => t.partition === p.partition) }));
   const few = rows.filter((r) => r.mine.length).length < 2;
-  const ids = rows.filter((r) => r.mine.length || few).slice(0, 9).map(({ p, mine }) => {
+  const ids = rows.filter((r) => r.mine.length || few).map(({ p, mine }) => {
     if (mine.length) return (mine.find((t) => t.id === active) ?? latest(mine)).id;
     const tab = newTab({ partition: p.partition, label: p.label, isPrivate: p.isPrivate, background: true });
     tab.filler = true;
@@ -479,12 +498,16 @@ function profileGrid() {
 }
 
 function setGrid(ids, by = gridBy) {
-  const list = ids?.filter((id) => tabs.has(id) || asleep.has(id)).slice(0, 9);
+  gridAll = ids?.filter((id) => tabs.has(id) || asleep.has(id)) ?? [];
   const was = grid;
-  grid = list?.length ? list : null;
+  const here = gridAll.indexOf(active);
+  gridAt = here >= 0 ? Math.floor(here / PER_PAGE) : Math.min(gridAt, Math.max(0, Math.ceil(gridAll.length / PER_PAGE) - 1));
+  grid = gridAll.length ? gridAll.slice(gridAt * PER_PAGE, (gridAt + 1) * PER_PAGE) : null;
   gridBy = grid ? by : 'tabs';
-  for (const id of grid ?? []) if (asleep.has(id)) wake(id, true);
+  if (!grid) gridAt = 0;
   if (grid && !grid.includes(active)) active = grid[0];
+  for (const id of grid ?? []) if (asleep.has(id) && (!light() || id === active)) wake(id, true);
+  for (const id of grid ?? []) if (stills.has(id)) chrome.webContents.send('thumb', { id, src: stills.get(id) });
   if (was && !grid) for (const t of [...tabs.values()]) if (t.filler && blank(t) && t.id !== active) closeTab(t.id, true);
   arrange();
   clearInterval(thumbs);
@@ -511,6 +534,11 @@ async function sendThumbs() {
   try {
     for (const id of grid ?? []) {
       const t = tabs.get(id);
+      if (t && light() && !isWatched(t) && !blank(t) && !t.wc.isLoading() && t.id !== active && cells[t.id] && Date.now() - (t.snapped ?? 0) > (stills.has(t.id) ? 15_000 : 1000)) {
+        await snap(t);
+        reveal();
+        push();
+      }
       if (!t || !isWatched(t) || blank(t)) continue;
       const src = await picture(t).catch(() => null);
       if (src && grid) chrome.webContents.send('thumb', { id, src });
@@ -529,7 +557,7 @@ const copyOf = (tab, extra = {}) => {
 
 const reveal = () => {
   for (const t of tabs.values()) {
-    const front = grid ? grid.includes(t.id) && !!cells[t.id] && !isWatched(t) : t.id === active;
+    const front = grid ? grid.includes(t.id) && !!cells[t.id] && !isWatched(t) && !isStill(t) : t.id === active;
     const always = isWatched(t);
     t.view.setVisible(!blank(t) && !t.failed && (front || always));
     if (always && !front) win.contentView.addChildView(t.view, 0);
@@ -538,6 +566,8 @@ const reveal = () => {
 
 function closeTab(id, sleeping = false) {
   if (!sleeping && asleep.delete(id)) {
+    stills.delete(id);
+    if (gridAll.includes(id)) setGrid(gridAll);
     saveSession();
     return push();
   }
@@ -552,8 +582,9 @@ function closeTab(id, sleeping = false) {
       cells[next.id] = cells[id];
       if (active === id) active = next.id;
     }
-    setGrid(grid.flatMap((x) => (x === id ? (next ? [next.id] : []) : [x])));
+    if (!sleeping) setGrid(gridAll.flatMap((x) => (x === id ? (next ? [next.id] : []) : [x])));
   }
+  if (!sleeping) stills.delete(id);
   tabs.delete(id);
   servers.delete(id);
   win.contentView.removeChildView(tab.view);
@@ -675,6 +706,9 @@ function push() {
         failed: tab?.failed ?? null,
         grid,
         gridBy,
+        pages: grid ? Math.ceil(gridAll.length / PER_PAGE) : 0,
+        page: gridAt,
+        light: light(),
         offer: offer?.tab === active ? { user: offer.user, host: offer.host, update: offer.update } : null,
         speed: tab?.speed ?? null,
         floating: !!tab?.floating,
@@ -690,7 +724,7 @@ function push() {
         bookmarks: listBookmarks().slice(-12),
         recent: recent(),
         separate: separate(),
-        tabs: visible().map((t) => asleep.has(t.id) ? { id: t.id, title: t.title, url: t.url, label: labelOf(t), profile: t.temporary ? null : profileOf(t.partition)?.id, pinned: !!t.pinned, icon: t.icon, color: colorOf(t), asleep: true } : ({
+        tabs: visible().map((t) => asleep.has(t.id) ? { id: t.id, title: t.title, url: t.url, label: labelOf(t), profile: t.temporary ? null : profileOf(t.partition)?.id, pinned: !!t.pinned, icon: t.icon, color: colorOf(t), keep: keeps(t), asleep: true } : ({
           id: t.id,
           title: t.wc.getTitle(),
           url: t.failed?.url ?? t.wc.getURL().replace(/^about:blank$/, ''),
@@ -702,6 +736,8 @@ function push() {
           failed: !!t.failed,
           size: grid ? (t.viewport?.width ?? null) : null,
           live: isWatched(t),
+          still: isStill(t),
+          keep: keeps(t),
           agent: t.owner && (t.agentName ?? 'Agent'),
           errors: t.errors.length,
           loading: t.wc.isLoading(),
@@ -789,6 +825,7 @@ const commands = {
     const shut = (all) => () => all.forEach((x) => closeTab(x.id));
     Menu.buildFromTemplate([
       ...(t.owner ? [] : [{ label: t.pinned ? 'Unpin Tab' : 'Pin Tab', click: () => commands.pin({ id }) }]),
+      ...(t.owner ? [] : [{ label: 'Keep Running in the Background', type: 'checkbox', checked: !!t.keep, click: () => commands.keep({ id }) }, { label: `Keep All Tabs of ${labelOf(t)} Running`, type: 'checkbox', checked: (settings.get().keep ?? []).includes(t.partition), click: () => commands.keep({ id, profile: true }) }]),
       { label: 'Duplicate', enabled: !!live && !t.owner && !blank(live), click: () => copyOf(live) },
       { label: grid?.includes(id) ? 'Remove From Grid' : 'Add to Grid', click: () => commands.gridToggle({ id }) },
       ...(live ? [{ label: live.wc.isAudioMuted() ? 'Unmute Tab' : 'Mute Tab', click: () => commands.mute({ id }) }] : []),
@@ -917,13 +954,30 @@ const commands = {
     if (by) settings.set({ ...settings.get(), gridBy: by === 'profiles' ? 'profiles' : 'tabs' });
     if (settings.get().gridBy === 'profiles' && allProfiles().length > 1) return profileGrid();
     const all = visible().filter((t) => asleep.has(t.id) || !blank(t));
-    const chosen = new Set([...all].sort((x, y) => (y.id === active) - (x.id === active) || !!y.owner - !!x.owner || (y.seen ?? 0) - (x.seen ?? 0)).slice(0, 9));
-    const list = all.filter((t) => chosen.has(t));
-    if (!list.length) return notify('Open a page first');
-    if (list.length < all.length) notify(`Showing ${list.length} of ${all.length} tabs`);
-    setGrid(list.map((t) => t.id), 'tabs');
+    if (!all.length) return notify('Open a page first');
+    setGrid(all.map((t) => t.id), 'tabs');
   },
-  gridToggle: ({ id }) => grid && gridBy === 'profiles' && !grid.includes(id) ? activate(id) : setGrid(grid ? (grid.includes(id) ? grid.filter((x) => x !== id) : [...grid, id]) : [...new Set([active, id])]),
+  gridPage: ({ at }) => {
+    if (!grid || !(at >= 0) || at * PER_PAGE >= gridAll.length) return;
+    activate(gridAll[at * PER_PAGE]);
+  },
+  light: ({ on } = {}) => {
+    settings.set({ ...settings.get(), light: on ?? !light() });
+    if (grid) setGrid(gridAll);
+    push();
+  },
+  keep: ({ id = active, profile } = {}) => {
+    const t = anyTab(id);
+    if (!t || t.owner) return;
+    if (profile) {
+      const now = settings.get().keep ?? [];
+      settings.set({ ...settings.get(), keep: now.includes(t.partition) ? now.filter((p) => p !== t.partition) : [...now, t.partition] });
+    } else t.keep = !t.keep;
+    for (const x of [...asleep.values()]) if (keeps(x)) wake(x.id, true);
+    saveSession();
+    push();
+  },
+  gridToggle: ({ id }) => grid && gridBy === 'profiles' && !grid.includes(id) ? activate(id) : setGrid(grid ? (gridAll.includes(id) ? gridAll.filter((x) => x !== id) : [...gridAll, id]) : [...new Set([active, id])]),
   sizes: () => {
     const tab = tabs.get(active);
     if (!tab || blank(tab) || tab.owner) return;
@@ -1084,6 +1138,8 @@ const commands = {
     restore: settings.get().restore !== false,
     separate: separate(),
     sleep: sleepMinutes(),
+    light: light(),
+    pauseMedia: !!settings.get().pauseMedia,
     ads: ads.on,
     offer: settings.get().offer !== false,
     downloads: DOWNLOADS,
@@ -1095,7 +1151,7 @@ const commands = {
     update: updater.state()?.version ?? null
   }),
   setting: async ({ name, value }) => {
-    const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], sleep: [0, 5, 10, 30, 60] };
+    const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], sleep: [0, 5, 10, 30, 60], pauseMedia: [true, false] };
     if (!allowed[name]?.includes(value)) return;
     settings.set({ ...settings.get(), [name]: value });
     if (name === 'theme') nativeTheme.themeSource = value;

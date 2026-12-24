@@ -80,6 +80,15 @@ Six identical pages, empty profiles, measured one browser at a time on a 16 GB M
 | Chrome | 1,451 MB | not measured | 1,783 MB | not measured |
 | Cốc Cốc | 1,791 MB | not measured | not measured | not measured |
 
+For many tabs there is the **light grid**: the page you use runs, the others are pictures that sleep. Measured with Wikipedia articles, the grid open:
+
+| | All running | Light grid, tabs asleep |
+|---|---|---|
+| 20 tabs | 2,243 MB | 406 MB |
+| 50 tabs | 7,370 MB | 294 MB |
+
+A sleeping tab does nothing until you click it. For a chat or a dashboard, right-click the tab and choose **Keep Running in the Background**.
+
 It is the same engine, so a heavy page still costs about the same. The difference is in what surrounds it. Chrome and Brave can also put tabs to sleep; that was not compared.
 
 ## What it does not do

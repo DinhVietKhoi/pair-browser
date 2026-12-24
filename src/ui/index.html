@@ -23,6 +23,8 @@
     </div>
     <button class="icon" id="pip" data-cmd="pip" aria-label="Picture in picture" hidden><svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2"/><rect x="10" y="10" width="5.5" height="4" rx=".8" class="solid"/></svg></button>
     <div class="seg" id="gridby" role="group" aria-label="What the grid shows" hidden><button data-by="tabs">Tabs</button><button data-by="profiles">Profiles</button></div>
+    <div class="seg" id="pager" role="group" aria-label="Pages of the grid" hidden><button data-step="-1" aria-label="Previous page of tabs">‹</button><span id="pageno"></span><button data-step="1" aria-label="Next page of tabs">›</button></div>
+    <button class="icon" id="light" aria-label="Light grid" title="Light grid: only the page you use runs in the grid. The others are pictures until you click them." hidden><svg viewBox="0 0 20 20"><path d="M4 16c0-8 4-12 12.500-12.500C17 12 13 16 7 15.500M4 17c1-4 4-7 8-9"/></svg></button>
     <button class="icon" id="gridder" data-cmd="grid" aria-label="Show tabs side by side"><svg viewBox="0 0 20 20"><rect x="3" y="3.5" width="5.8" height="5.5" rx="1.2"/><rect x="11.2" y="3.5" width="5.8" height="5.5" rx="1.2"/><rect x="3" y="11.5" width="5.8" height="5.5" rx="1.2"/><rect x="11.2" y="11.5" width="5.8" height="5.5" rx="1.2"/></svg></button>
     <button class="icon" data-cmd="theme" aria-label="Toggle light / dark of the page"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13z" class="solid"/></svg></button>
     <button id="ads" role="switch" aria-checked="true"><span>Block ads</span><i></i></button>

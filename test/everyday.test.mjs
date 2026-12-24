@@ -252,12 +252,11 @@ test('the grid takes sleeping tabs too, and a link opened from it joins it', asy
   await cmd('sleepNow');
   const mine = async () => (await state()).tabs.filter((t) => /\/g[1-9]$/.test(t.url));
   await until('asleep', async () => (await mine()).filter((t) => t.asleep).length === 2);
-  await cmd('grid');
+  await cmd('grid', { ids: (await mine()).map((t) => t.id) });
   await until('all in the grid', async () => {
     const s = await state();
     return (await mine()).every((t) => s.grid?.includes(t.id) && !t.asleep);
   });
-  await cmd('grid', { ids: (await mine()).map((t) => t.id) });
   const page = await attach(/site\.localhost.*\/g3$/);
   await page(`document.body.innerHTML = '<a id="l" target="_blank" href="/g4">go</a>'; 0`);
   const send = await attach(/site\.localhost.*\/g3$/, true);

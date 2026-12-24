@@ -141,12 +141,25 @@ const fresh = (t) =>
     h('input', { 'aria-label': `Search or open as ${t.label}`, placeholder: `Search or open an address as ${t.label}`, spellcheck: 'false', autocomplete: 'off', onfocus: () => state.active !== t.id && cmd('activate', { id: t.id }) }),
     h('div', { class: 'often' }, [...new Map([...state.bookmarks, ...state.recent].map((p) => [p.url, p])).values()].slice(0, 6).map((p) => h('button', { type: 'button', title: p.url, onclick: () => cmd('activate', { id: t.id }).then(() => cmd('go', { url: p.url })) }, face(p), h('span', {}, p.title || hostOf(p.url))))));
 
+const still = (t) =>
+  h('button', { class: 'still', 'aria-label': `Use ${t.title || hostOf(t.url)}`, onclick: () => cmd('activate', { id: t.id }) },
+    h('img', { alt: '', src: thumbs.get(t.id) ?? 'data:,' }),
+    !thumbs.has(t.id) && h('span', { class: 'nap' }, face(t), h('b', {}, t.title || hostOf(t.url)), h('span', { class: 'dim' }, 'Asleep, click to open')),
+    h('span', { class: 'pill' }, t.asleep ? 'Asleep' : 'Paused view'));
+
 function drawGrid() {
   $('grid').hidden = !state.grid;
   $('gridder').setAttribute('aria-pressed', String(!!state.grid));
   $('gridby').hidden = !state.grid || state.profiles.length < 2;
+  $('pager').hidden = !(state.pages > 1);
+  $('pageno').textContent = `${state.page + 1} / ${state.pages}`;
+  $('pager').firstElementChild.disabled = state.page === 0;
+  $('pager').lastElementChild.disabled = state.page >= state.pages - 1;
+  $('light').hidden = !state.grid;
+  $('light').setAttribute('aria-pressed', String(!!state.light));
   for (const b of $('gridby').children) b.setAttribute('aria-pressed', String(b.dataset.by === state.gridBy));
-  if (!state.grid) return thumbs.clear();
+  for (const id of thumbs.keys()) if (!state.tabs.some((t) => t.id === id)) thumbs.delete(id);
+  if (!state.grid) return;
   const n = state.grid.length;
   const typing = document.activeElement?.closest?.('.fresh') && { id: document.activeElement.closest('.cell').dataset.id, value: document.activeElement.value, at: document.activeElement.selectionStart };
   const list = state.grid.map((id) => state.tabs.find((t) => t.id === id)).filter(Boolean);
@@ -163,13 +176,13 @@ function drawGrid() {
       h('button', { class: 'shut', 'aria-label': `New tab as ${p.label}`, title: `New tab as ${p.label}`, onclick: () => cmd('new', { profile: p.id }) }, '+'),
       h('button', { class: 'quiet', title: 'Leave the grid and show only this tab', onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, 'Open'));
   };
-  render($('grid'), [state.active, state.gridBy, people && [state.profiles.map((p) => [p.id, p.label, p.color, p.account?.photo]), state.tabs.map((t) => [t.id, t.title, t.url, t.profile, t.icon])], list.map((t) => [t.id, t.title, t.label, t.errors, t.failed, t.agent, t.url, t.size])], () =>
+  render($('grid'), [state.active, state.gridBy, people && [state.profiles.map((p) => [p.id, p.label, p.color, p.account?.photo]), state.tabs.map((t) => [t.id, t.title, t.url, t.profile, t.icon])], list.map((t) => [t.id, t.title, t.label, t.errors, t.failed, t.agent, t.url, t.size, t.still, t.asleep, t.keep])], () =>
     list.map((t) => {
       const el = h('section', { class: `cell${t.id === state.active ? ' on' : ''}`, 'data-id': t.id },
         people && t.profile ? strip(t) : h('header', {}, h('i', {}), h('b', { title: t.url }, t.title || 'New tab'), h('span', { class: t.size ? 'dim size' : 'dim' }, t.size ? `${t.size} px` : t.agent ? `${t.agent}, ${t.label}` : t.label), t.errors > 0 && h('span', { class: 'pill bad' }, `${t.errors} ${t.errors === 1 ? 'error' : 'errors'}`),
           h('button', { class: 'quiet push', onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, 'Open'),
           h('button', { class: 'shut', 'aria-label': 'Remove from grid', title: 'Remove from grid', onclick: () => cmd('gridToggle', { id: t.id }) }, '×')),
-        h('div', { class: `view${t.url && !t.failed && !t.live && !t.asleep ? ' page' : ''}` }, t.failed ? h('p', { class: 'dim' }, 'This page did not load.') : !t.url ? fresh(t) : t.live ? h('img', { alt: `Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
+        h('div', { class: `view${t.url && !t.failed && !t.live && !t.asleep && !t.still ? ' page' : ''}` }, t.failed ? h('p', { class: 'dim' }, 'This page did not load.') : !t.url ? fresh(t) : t.still || t.asleep ? still(t) : t.live ? h('img', { alt: `Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
       if (t.color) el.style.setProperty('--tint', t.color);
       return el;
     }));
@@ -265,6 +278,8 @@ const actions = () => {
       ['New private tab', 'privateTab', {}, key('⌘⇧N', 'Ctrl+Shift+N')],
       [tab?.pinned ? 'Unpin this tab' : 'Pin this tab', 'pin'],
       ['Put background tabs to sleep', 'sleepNow'],
+      [state.light ? 'Turn off the light grid' : 'Turn on the light grid', 'light'],
+      tab?.url && !tab.agent && [tab.keep ? 'Let this tab sleep' : 'Keep this tab running in the background', 'keep'],
       ['Close duplicate tabs', 'tidy'],
       ['Saved tab sets', () => showSets()]
     ],
@@ -691,6 +706,8 @@ async function showSettings(open = section) {
     Tabs: [
       row('Reopen tabs at start', 'Continue where you left off.', flip('Reopen tabs at start', s.restore, set('restore'))),
       row('Sleep unused tabs', 'Frees memory. A tab wakes up when you go back to it.', choice('Sleep unused tabs', s.sleep, [[5, 'After 5 minutes'], [10, 'After 10 minutes'], [30, 'After 30 minutes'], [60, 'After 1 hour'], [0, 'Never']], (v) => set('sleep')(Number(v)))),
+      row('Light grid', 'Only the page you use runs in the grid. The others are pictures until you click them.', flip('Light grid', s.light, (on) => cmd('light', { on }))),
+      row('Pause video in background tabs', 'Off: they keep playing, also with sound.', flip('Pause video in background tabs', s.pauseMedia, set('pauseMedia'))),
       row('Only show the profile in use', 'Hides tabs that belong to other profiles.', flip('Only show the profile in use', s.separate, (on) => cmd('separate', { on })))
     ],
     Privacy: [
@@ -1055,8 +1072,9 @@ $('anyway').addEventListener('click', () => cmd('openAnyway'));
 window.pair.on('panel', (name) => ({ sketch: showSketch, history: showHistory, downloads: showDownloads, sync: showSync, settings: showSettings })[name]?.());
 window.pair.on('thumb', ({ id, src }) => {
   thumbs.set(id, src);
-  const img = document.querySelector(`.cell[data-id="${id}"] img`);
+  const img = document.querySelector(`.cell[data-id="${id}"] :is(.view, .still) > img`);
   if (img) img.src = src;
+  img?.parentElement.querySelector('.nap')?.remove();
 });
 document.addEventListener('keydown', (e) => e.key === 'Escape' && mode && hide());
 document.body.classList.toggle('mac', window.pair.mac);
@@ -1067,6 +1085,8 @@ $('more').addEventListener('click', () => (mode === 'panel menu' ? hide() : show
 $('connect').addEventListener('click', () => showSettings('Agents'));
 $('agents').addEventListener('click', () => (mode === 'panel settings' ? hide() : showSettings('Agents')));
 document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => cmd(b.dataset.cmd)));
+$('pager').addEventListener('click', (e) => e.target.dataset.step && cmd('gridPage', { at: state.page + Number(e.target.dataset.step) }));
+$('light').addEventListener('click', () => cmd('light'));
 $('gridby').addEventListener('click', (e) => e.target.dataset.by && e.target.dataset.by !== state.gridBy && cmd('grid', { by: e.target.dataset.by }));
 $('sizes').addEventListener('click', (e) => e.target.dataset.width !== undefined && cmd('viewport', { width: +e.target.dataset.width || null }));
 
