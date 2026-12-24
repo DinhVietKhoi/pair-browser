@@ -7,10 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const skip = process.platform !== 'darwin' || process.env.CI ? 'needs the screen of a Mac' : false;
+export const onScreen = process.platform === 'darwin' && !process.env.CI && process.env.PAIR_SCREEN === '1';
+export const skip = onScreen ? false : 'opens a real window: PAIR_SCREEN=1 on a Mac';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-export async function openWindow({ port, profiles, tabs, settings = {} }) {
+export async function openWindow({ port, profiles, tabs, settings = {}, body = '' }) {
   const home = mkdtempSync(join(tmpdir(), 'pair-window-'));
   const shots = process.env.PAIR_SHOTS ?? join(home, 'shots');
   let app, web, base, ui, main;
@@ -67,13 +68,13 @@ export async function openWindow({ port, profiles, tabs, settings = {} }) {
     });
   }
   mkdirSync(shots, { recursive: true });
-  web = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Page ${q.url}</title><style>body{margin:0;min-height:100vh;background:repeating-linear-gradient(45deg,#2f6fed 0 60px,#0f8a5f 60px 120px)}</style>`));
+  web = createServer((q, r) => r.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Page ${q.url}</title><style>body{margin:0;min-height:100vh;background:repeating-linear-gradient(45deg,#2f6fed 0 60px,#0f8a5f 60px 120px)}</style>${body}`));
   await new Promise((r) => web.listen(0, r));
   base = `http://site.localhost:${web.address().port}`;
   writeFileSync(join(home, 'profiles.json'), JSON.stringify(profiles.map((id) => ({ id, label: `Person ${id}`, color: '#2f6fed', isPrivate: false }))));
   writeFileSync(join(home, 'settings.json'), JSON.stringify(settings));
   writeFileSync(join(home, 'session.json'), JSON.stringify({ tabs: tabs.map(([path, who]) => ({ title: path, url: base + path, partition: who ? `persist:p-${who}` : 'persist:user', label: who ? `Person ${who}` : 'Default', isPrivate: false, pinned: false })), active: 0 }));
-  app = spawn(createRequire(import.meta.url)('electron'), [`--inspect=${port + 1}`, ROOT, `--remote-debugging-port=${port}`, '--use-mock-keychain', '--disable-backgrounding-occluded-windows'], { env: { ...process.env, PAIR_LANG: 'en', PAIR_HOME: home, PAIR_CONFIG: join(home, 'none.mjs'), PAIR_HIDDEN: 'away' }, stdio: 'ignore' });
+  app = spawn(createRequire(import.meta.url)('electron'), [`--inspect=${port + 1}`, ROOT, `--remote-debugging-port=${port}`, '--use-mock-keychain', '--disable-backgrounding-occluded-windows', ...(process.env.CI ? ['--no-sandbox'] : [])], { env: { ...process.env, PAIR_LANG: 'en', PAIR_HOME: home, PAIR_CONFIG: join(home, 'none.mjs'), PAIR_HIDDEN: onScreen ? 'away' : '1' }, stdio: 'ignore' });
   let page;
   for (let i = 0; i < 100 && !page; i++) {
     await wait(150);
@@ -92,6 +93,6 @@ export async function openWindow({ port, profiles, tabs, settings = {} }) {
     }
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   };
-  return { ui, main, cmd, onWindow, picture, painted, isPage, base, stop, pid: app.pid };
+  return { ui, main, cmd, onWindow, picture, painted, isPage, base, home, stop, pid: app.pid };
 }
 export const whole = (parts, n) => assert.ok(parts.length === n && parts.every((p) => p > 90), `painted percent of each page: ${parts.join(', ')}`);

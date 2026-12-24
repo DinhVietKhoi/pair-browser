@@ -48,6 +48,7 @@ export class Tab extends EventEmitter {
     this.requests = [];
     this.dialogs = [];
     this.errors = [];
+    this.scale = 1;
     this.inflight = new Set();
     this.stuck = new Set();
     this.lastNet = 0;
@@ -61,7 +62,7 @@ export class Tab extends EventEmitter {
     for (const e of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) this.wc.on(e, () => this.emit('change'));
     this.wc.on('did-navigate', () => {
       this.placed = null;
-      if (this.area) this.layout(this.area, this.fit).catch(() => {});
+      if (this.area) this.layout(this.area, this.fit, this.cell).catch(() => {});
     });
     this.wc.on('render-process-gone', (_e, d) => this.addError('crash', `page crashed: ${d.reason}`));
   }
@@ -330,7 +331,8 @@ export class Tab extends EventEmitter {
   }
 
   async mouse(type, x, y, extra = {}) {
-    await this.cdp('Input.dispatchMouseEvent', { type, x, y, button: 'none', ...extra });
+    await this.placing?.catch(() => {});
+    await this.cdp('Input.dispatchMouseEvent', { type, x: x * this.scale, y: y * this.scale, button: 'none', ...extra });
   }
 
   async at(target, options) {
@@ -382,7 +384,7 @@ export class Tab extends EventEmitter {
   async dropFiles(target, files) {
     const data = { items: [], files: files.map(uploadPath), dragOperationsMask: 1 };
     const { x, y, what } = await this.at(target);
-    for (const type of ['dragEnter', 'dragOver', 'drop']) await this.cdp('Input.dispatchDragEvent', { type, x, y, data });
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await this.cdp('Input.dispatchDragEvent', { type, x: x * this.scale, y: y * this.scale, data });
     return { what };
   }
 
@@ -401,7 +403,7 @@ export class Tab extends EventEmitter {
       for (const d of [4, 9, 14]) await this.mouse('mouseMoved', a.x + d, a.y + d / 2, { button: 'left', buttons: 1 });
       await sleep(120);
       const b = await this.call('dropPoint', to);
-      if (data) for (const type of ['dragEnter', 'dragOver', 'drop']) await this.cdp('Input.dispatchDragEvent', { type, x: b.x, y: b.y, data });
+      if (data) for (const type of ['dragEnter', 'dragOver', 'drop']) await this.cdp('Input.dispatchDragEvent', { type, x: b.x * this.scale, y: b.y * this.scale, data });
       else {
         for (let i = 1; i <= 12; i++) {
           await this.mouse('mouseMoved', a.x + ((b.x - a.x) * i) / 12, a.y + ((b.y - a.y) * i) / 12, { button: 'left', buttons: 1 });
@@ -588,24 +590,36 @@ export class Tab extends EventEmitter {
 
   async setViewport(size) {
     this.viewport = size;
-    await this.layout(this.area);
+    await this.layout(this.area, this.fit, this.cell);
   }
 
-  layout(area, fit = null) {
+  layout(area, fit = null, cell = null) {
     this.area = area;
     this.fit = fit;
-    if (!this.placing && area && !(fit && area.width < fit)) this.view.setBounds(area);
+    this.cell = cell;
+    if (!this.placing && !cell && area && !(fit && area.width < fit)) this.view.setBounds(area);
     this.placing = (this.placing ?? this.ready.catch(() => {})).then(() => this.place());
     return this.placing;
   }
 
   async place() {
     if (this.closed || this.wc.isDestroyed()) return;
-    const { area, fit } = this;
+    const { area, fit, cell } = this;
     const viewport = this.viewport ?? (fit && area && area.width < fit ? { width: fit } : null);
-    const key = JSON.stringify([area, viewport]);
+    const key = JSON.stringify([area, viewport, cell]);
     if (key === this.placed) return;
     this.placed = key;
+    if (cell && area) {
+      const width = viewport?.width ?? area.width;
+      const height = viewport?.height ?? area.height;
+      const scale = Math.min(1, cell.width / width, cell.height / height);
+      const shown = { width: Math.round(width * scale), height: Math.round(height * scale) };
+      this.view.setBounds({ x: cell.x + Math.floor((cell.width - shown.width) / 2), y: cell.y, ...shown });
+      await this.cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 0, mobile: !!viewport?.mobile, scale });
+      this.scale = scale;
+      return;
+    }
+    this.scale = 1;
     if (!viewport) {
       if (area) this.view.setBounds(area);
       await this.cdp('Emulation.clearDeviceMetricsOverride').catch(() => {});

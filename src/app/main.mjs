@@ -291,6 +291,7 @@ function mayLeave(tab) {
 }
 
 const isTest = (tab) => tab.partition.startsWith('test-');
+const inView = (tab) => win.isVisible() && (grid ? grid.includes(tab.id) && !!cells[tab.id] : tab.id === active);
 const isWatched = (tab) => !!tab.owner || isTest(tab);
 
 function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner = null, isPrivate = false, temporary = false, background = false, restore = null } = {}) {
@@ -329,6 +330,11 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
     if (info) addPick(tab, info);
     push();
   });
+  tab.wc.on('focus', () => {
+    if (!grid?.includes(tab.id) || active === tab.id) return;
+    active = tab.id;
+    push();
+  });
   if (!owner) everyday(tab, isPrivate || temporary);
   tab.wc.on('input-event', (_e, input) => {
     if (['mouseDown', 'mouseUp', 'keyDown', 'rawKeyDown', 'gestureTap', 'touchEnd'].includes(input.type)) tab.gesture = Date.now();
@@ -361,7 +367,7 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
     if (/^https?:/.test(url) && (!owner || agentMayOpen(url))) {
       const beside = !owner && gridBy === 'tabs' && grid?.includes(tab.id) ? gridAll : null;
       const next = newTab({ partition, label, owner, isPrivate, temporary, background: !!beside || disposition === 'background-tab' });
-      Object.assign(next, { openedBy: tab.id, agentName: tab.agentName, watched: owner ? () => next.id === active && win.isVisible() : undefined });
+      Object.assign(next, { openedBy: tab.id, agentName: tab.agentName, watched: owner ? () => inView(next) : undefined });
       next.open(url).catch(() => {});
       if (beside) setGrid(beside.flatMap((id) => (id === tab.id ? [id, next.id] : [id])));
     }
@@ -389,11 +395,6 @@ function everyday(tab, isPrivate) {
   };
   wc.on('page-favicon-updated', (_e, urls) => loadIcon(tab, urls).catch(() => {}));
   wc.on('audio-state-changed', push);
-  wc.on('focus', () => {
-    if (!grid?.includes(tab.id) || active === tab.id) return;
-    active = tab.id;
-    push();
-  });
   wc.on('dom-ready', () => {
     wc.executeJavaScript(JSON_VIEW).catch(() => {});
     if (tab.steps) tab.call('record', true).catch(() => {});
@@ -468,8 +469,9 @@ function activate(id) {
 
 const blank = (tab) => tab.wc.isDestroyed() || /^(about:blank)?$/.test(tab.wc.getURL());
 const place1 = (tab) => {
-  const cell = grid && !isWatched(tab) ? cells[tab.id] : null;
+  const cell = grid && !isTest(tab) ? cells[tab.id] : null;
   if (!cell && grid?.includes(tab.id) && !isWatched(tab)) return Promise.resolve();
+  if (tab.owner) return tab.layout(area && { ...area, y: area.y + shift }, null, cell && { ...cell, y: cell.y + shift });
   const box = cell ?? area;
   return tab.layout(box && { ...box, y: box.y + shift }, cell ? 1280 : null);
 };
@@ -546,7 +548,7 @@ async function sendThumbs() {
         reveal();
         push();
       }
-      if (!t || !isWatched(t) || blank(t)) continue;
+      if (!t || !isTest(t) || blank(t)) continue;
       const src = await picture(t).catch(() => null);
       if (src && grid) chrome.webContents.send('thumb', { id, src });
     }
@@ -564,10 +566,13 @@ const copyOf = (tab, extra = {}) => {
 
 const reveal = () => {
   for (const t of tabs.values()) {
-    const front = grid ? grid.includes(t.id) && !!cells[t.id] && !isWatched(t) && !isStill(t) : t.id === active;
+    const front = grid ? grid.includes(t.id) && !!cells[t.id] && !isTest(t) && !isStill(t) : t.id === active;
     const always = isWatched(t);
     t.view.setVisible(!blank(t) && !t.failed && (front || always));
-    if (always && !front) win.contentView.addChildView(t.view, 0);
+    const stack = win.contentView.children;
+    const over = stack.indexOf(t.view) > stack.indexOf(chrome);
+    if (always && !front && over) win.contentView.addChildView(t.view, 0);
+    else if (front && !over && !floating && t !== full) win.contentView.addChildView(t.view);
   }
 };
 
@@ -742,7 +747,7 @@ function push() {
           group: t.owner,
           failed: !!t.failed,
           size: grid ? (t.viewport?.width ?? null) : null,
-          live: isWatched(t),
+          live: isTest(t),
           still: isStill(t),
           keep: keeps(t),
           agent: t.owner && (t.agentName ?? 'Agent'),
@@ -1044,7 +1049,10 @@ const commands = {
     if (floating === !!on) return;
     floating = !!on;
     if (floating) win.contentView.addChildView(chrome);
-    else win.contentView.addChildView(chrome, 0);
+    else {
+      win.contentView.addChildView(chrome, 0);
+      reveal();
+    }
   },
   activate: ({ id }) => activate(id),
   close: ({ id }) => closeTab(id),
@@ -1372,7 +1380,7 @@ function agentTab(client, options) {
   const current = tabs.get(active);
   const tab = newTab({ ...options, owner: client.id });
   tab.agentName = client.name;
-  tab.watched = () => tab.id === active && win.isVisible();
+  tab.watched = () => inView(tab);
   if (current && blank(current)) activate(tab.id);
   return tab;
 }
