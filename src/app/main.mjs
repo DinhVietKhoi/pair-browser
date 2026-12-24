@@ -526,7 +526,8 @@ function setGrid(ids, by = gridBy) {
 let thumbs = null;
 let picturing = false;
 async function picture(t) {
-  const image = await t.wc.capturePage();
+  const shrunk = !MAC && !isTest(t) && cells[t.id]?.width < 1280;
+  const image = shrunk ? nativeImage.createFromBuffer(Buffer.from((await t.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 90 })).data, 'base64')) : await t.wc.capturePage();
   const css = image.getSize();
   if (!css.width || !css.height) return null;
   const dense = screen.getDisplayMatching(win.getBounds()).scaleFactor;
@@ -565,6 +566,7 @@ const copyOf = (tab, extra = {}) => {
 };
 
 const reveal = () => {
+  if (win.isDestroyed()) return;
   for (const t of tabs.values()) {
     const front = grid ? grid.includes(t.id) && !!cells[t.id] && !isTest(t) && !isStill(t) : t.id === active;
     const always = isWatched(t);

@@ -65,6 +65,11 @@ export async function openWindow({ port, profiles, tabs, settings = {}, body = '
   }
   const isPage = ([r, g, b]) => (b > 150 && r < 110) || (g > 100 && r < 80);
   async function painted(name, selector) {
+    let parts = await paintedNow(name, selector);
+    for (const end = Date.now() + 8000; LINUX && parts.some((p) => p <= 90) && Date.now() < end; parts = await paintedNow(name, selector)) await wait(400);
+    return parts;
+  }
+  async function paintedNow(name, selector) {
     const boxes = await ui(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((e) => { const b = e.getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; })`);
     const at = await picture(name);
     return boxes.map(([x, y, w, h]) => {
@@ -88,6 +93,7 @@ export async function openWindow({ port, profiles, tabs, settings = {}, body = '
   }
   ui = await wire(page.webSocketDebuggerUrl);
   main = await wire((await list(port + 1))[0].webSocketDebuggerUrl);
+  if (LINUX) await onWindow('win.setPosition(0, 0)');
   await wait(1500);
   const stop = async () => {
     for (const ws of sockets) ws.close();

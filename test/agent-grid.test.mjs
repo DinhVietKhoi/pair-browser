@@ -79,7 +79,8 @@ test('an agent works in the grid while the user clicks and types in its page', a
   assert.equal(await w.ui('state.active'), first);
   await w.cmd('grid');
   await wait(800);
-  assert.equal(await value(first, 'innerWidth + "x" + innerHeight'), size);
+  const alone = JSON.parse(await inPage('/a1', ' && JSON.stringify(win.contentView.children.find((v) => v.webContents.getURL().endsWith("/a1")).getBounds())'));
+  assert.equal(await value(first, 'innerWidth + "x" + innerHeight'), `${alone.width}x${alone.height}`, 'the page fills the window again');
   await call('act', { tab: first, steps: [{ do: 'click', target: '#go' }] });
   assert.equal(await value(first, 'document.getElementById("go").textContent'), 'go 4');
 

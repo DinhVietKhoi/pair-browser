@@ -50,7 +50,7 @@ jobs:
         if: runner.os != 'Linux'
       - run: sudo apt-get update -q && sudo apt-get install -yq imagemagick
         if: runner.os == 'Linux'
-      - run: xvfb-run -a -s "-screen 0 1800x1100x24" npm test
+      - run: xvfb-run -a -s "-screen 0 1920x1200x24" npm test
         if: runner.os == 'Linux'
         env:
           PAIR_SCREEN: '1'

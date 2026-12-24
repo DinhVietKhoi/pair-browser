@@ -63,7 +63,7 @@ test('a tab that must keep running does not sleep', { skip }, async () => {
   assert.equal(await awake(), 2);
 });
 
-test('a hidden window never takes the keyboard', { skip }, async () => {
+test('a hidden window never takes the keyboard', { skip: skip || (process.platform !== 'darwin' && 'asks macOS which app is in front') }, async () => {
   await cmd('new');
   await wait(500);
   assert.doesNotMatch(execSync('lsappinfo info -only pid $(lsappinfo front)').toString(), new RegExp(`\\b${pid}\\b`));
