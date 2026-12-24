@@ -50,7 +50,8 @@ async function attach(re, raw = false) {
       });
   return (expression) =>
     new Promise((resolve, reject) => {
-      waiting.set(++n, (r) => (r.exceptionDetails ? reject(new Error(r.exceptionDetails.exception?.description)) : resolve(r.result.value)));
+      const late = setTimeout(() => reject(new Error(`no answer in 30 s: ${expression.slice(0, 200)}`)), 30_000);
+      waiting.set(++n, (r) => (clearTimeout(late), !r) ? reject(new Error(`the page went away: ${expression.slice(0, 200)}`)) : (r.exceptionDetails ? reject(new Error(r.exceptionDetails.exception?.description)) : resolve(r.result.value)));
       ws.send(JSON.stringify({ id: n, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } }));
     });
 }

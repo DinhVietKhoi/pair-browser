@@ -13,7 +13,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "test": "node --test --test-concurrency=1 \"test/*.test.mjs\"",
+    "test": "node --test --test-concurrency=1 --test-timeout=240000 --test-force-exit \"test/*.test.mjs\"",
     "bundle": "node scripts/bundle.mjs",
     "dist": "npm run bundle && electron-builder --publish never",
     "prestart": "npm run bundle",

@@ -7,8 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const onScreen = process.platform === 'darwin' && !process.env.CI && process.env.PAIR_SCREEN === '1';
-export const skip = onScreen ? false : 'opens a real window: PAIR_SCREEN=1 on a Mac';
+const LINUX = process.platform === 'linux';
+export const onScreen = process.env.PAIR_SCREEN === '1' && (LINUX || (process.platform === 'darwin' && !process.env.CI));
+export const skip = onScreen ? false : 'opens a real window: PAIR_SCREEN=1 on a Mac or in xvfb';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function openWindow({ port, profiles, tabs, settings = {}, body = '' }) {
@@ -42,11 +43,16 @@ export async function openWindow({ port, profiles, tabs, settings = {}, body = '
 
   async function picture(name) {
     assert.deepEqual(await ui(`(() => { const out = []; const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (walk.nextNode()) if (/^(false|true|null|undefined|NaN|\\[object .*)$/.test(walk.currentNode.data.trim()) && walk.currentNode.parentElement.checkVisibility()) out.push(walk.currentNode.data); return out; })()`), [], 'code leaked into the text of the UI');
-    const id = (await onWindow('win.getMediaSourceId()')).split(':')[1];
     const png = join(shots, `${name}.png`);
     const bmp = join(home, 'now.bmp');
-    execFileSync('screencapture', ['-x', '-o', '-l', id, png]);
-    execFileSync('sips', ['-s', 'format', 'bmp', png, '--out', bmp], { stdio: 'ignore' });
+    if (LINUX) {
+      const at = await onWindow('win.getContentBounds()');
+      execFileSync('import', ['-window', 'root', '-crop', `${at.width}x${at.height}+${at.x}+${at.y}`, '+repage', png]);
+      execFileSync('convert', [png, '-type', 'TrueColor', `bmp3:${bmp}`]);
+    } else {
+      execFileSync('screencapture', ['-x', '-o', '-l', (await onWindow('win.getMediaSourceId()')).split(':')[1], png]);
+      execFileSync('sips', ['-s', 'format', 'bmp', png, '--out', bmp], { stdio: 'ignore' });
+    }
     const b = readFileSync(bmp);
     const [start, width, high, size] = [b.readUInt32LE(10), b.readInt32LE(18), b.readInt32LE(22), b.readUInt16LE(28) / 8];
     const row = Math.ceil((width * size) / 4) * 4;
@@ -74,7 +80,7 @@ export async function openWindow({ port, profiles, tabs, settings = {}, body = '
   writeFileSync(join(home, 'profiles.json'), JSON.stringify(profiles.map((id) => ({ id, label: `Person ${id}`, color: '#2f6fed', isPrivate: false }))));
   writeFileSync(join(home, 'settings.json'), JSON.stringify(settings));
   writeFileSync(join(home, 'session.json'), JSON.stringify({ tabs: tabs.map(([path, who]) => ({ title: path, url: base + path, partition: who ? `persist:p-${who}` : 'persist:user', label: who ? `Person ${who}` : 'Default', isPrivate: false, pinned: false })), active: 0 }));
-  app = spawn(createRequire(import.meta.url)('electron'), [`--inspect=${port + 1}`, ROOT, `--remote-debugging-port=${port}`, '--use-mock-keychain', '--disable-backgrounding-occluded-windows', ...(process.env.CI ? ['--no-sandbox'] : [])], { env: { ...process.env, PAIR_LANG: 'en', PAIR_HOME: home, PAIR_CONFIG: join(home, 'none.mjs'), PAIR_HIDDEN: onScreen ? 'away' : '1' }, stdio: 'ignore' });
+  app = spawn(createRequire(import.meta.url)('electron'), [`--inspect=${port + 1}`, ROOT, `--remote-debugging-port=${port}`, '--use-mock-keychain', '--disable-backgrounding-occluded-windows', ...(process.env.CI ? ['--no-sandbox'] : [])], { env: { ...process.env, PAIR_LANG: 'en', PAIR_HOME: home, PAIR_CONFIG: join(home, 'none.mjs'), PAIR_HIDDEN: onScreen && !LINUX ? 'away' : '1' }, stdio: 'ignore' });
   let page;
   for (let i = 0; i < 100 && !page; i++) {
     await wait(150);

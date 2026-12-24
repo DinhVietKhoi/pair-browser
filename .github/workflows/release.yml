@@ -28,6 +28,7 @@ jobs:
 
   build:
     needs: draft
+    timeout-minutes: 25
     if: ${{ !cancelled() && needs.draft.result != 'failure' }}
     strategy:
       fail-fast: false
@@ -47,8 +48,19 @@ jobs:
       - run: npm ci
       - run: npm test
         if: runner.os != 'Linux'
-      - run: xvfb-run -a npm test
+      - run: sudo apt-get update -q && sudo apt-get install -yq imagemagick
         if: runner.os == 'Linux'
+      - run: xvfb-run -a -s "-screen 0 1800x1100x24" npm test
+        if: runner.os == 'Linux'
+        env:
+          PAIR_SCREEN: '1'
+          PAIR_SHOTS: ${{ github.workspace }}/shots
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Linux'
+        with:
+          name: shots
+          path: shots
+          if-no-files-found: ignore
       - run: npm run dist
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'

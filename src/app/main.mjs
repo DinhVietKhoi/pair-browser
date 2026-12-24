@@ -1176,7 +1176,7 @@ const commands = {
       speak();
       if (before !== globalThis.pairLang) {
         chrome.webContents.once('did-finish-load', () => setTimeout(() => chrome.webContents.send('panel', 'settings'), 150));
-        loadShell();
+        setTimeout(loadShell, 50);
       }
     }
     push();

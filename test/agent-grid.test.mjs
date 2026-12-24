@@ -75,6 +75,7 @@ test('an agent works in the grid while the user clicks and types in its page', a
   await allShown('agent-grid-after-panel');
   await w.cmd('sleepNow');
   await w.cmd('activate', { id: first });
+  for (let i = 0; i < 30 && (await w.ui('state.active')) !== first; i++) await wait(100);
   assert.equal(await w.ui('state.active'), first);
   await w.cmd('grid');
   await wait(800);
