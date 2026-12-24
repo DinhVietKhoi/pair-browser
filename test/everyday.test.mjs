@@ -691,6 +691,7 @@ for (const lang of ['en', 'vi']) test(`no label is cut off or spills out of its 
     await sleep(150);
     found.push(...(await ui(`(() => {
       const keep = state; const was = pane; const out = [];
+      const own = keep.profiles.find((x) => x.id === keep.tabs.find((t) => t.id === keep.active).profile) ?? keep.profiles[0];
       const p = (extra) => ({ id: 900, tab: 1, state: 'draft', note: '', url: 'http://localhost/', element: '<span>', text: 'Address 1:', shot: '/tmp/a.png', ...extra });
       const steps = [{ do: 'click', target: { role: 'button', name: 'Save' } }];
       const picks = [p({}), p({ id: 901, state: 'sent', note: 'Move it' }), p({ id: 902, state: 'received' }), p({ id: 903, kind: 'steps', steps }), p({ id: 904, kind: 'steps', steps, state: 'sent' }), p({ id: 905, kind: 'sketch', state: 'sent' })];
@@ -702,7 +703,7 @@ for (const lang of ['en', 'vi']) test(`no label is cut off or spills out of its 
         lastPick = 999; pane = id; paneKey = ''; draw(); out.push(...scan(innerWidth + ' ' + id + (recording ? ' recording' : '')));
       }
       for (const recording of [null, 12]) for (const update of [null, { version: '10.12.14', phase: 'loading', percent: 88 }]) {
-        state = { ...keep, dev: true, agents: ['Claude'], connected: true, recording, update, sessions: [{ id: 'a', name: 'Claude', folder: 'shop', tabs: 0 }, { id: 'b', name: 'Codex', folder: 'shop', tabs: 0 }], grid: [keep.active], gridBy: 'profiles', profiles: [keep.profiles[0], { ...keep.profiles[0], id: 'z', label: 'Work' }] };
+        state = { ...keep, dev: true, agents: ['Claude'], connected: true, recording, update, sessions: [{ id: 'a', name: 'Claude', folder: 'shop', tabs: 0 }, { id: 'b', name: 'Codex', folder: 'shop', tabs: 0 }], grid: [keep.active], gridBy: 'profiles', profiles: [own, { ...own, id: 'z', label: 'Work' }] };
         draw(); out.push(...scan(innerWidth + ' grid' + (recording ? ' recording' : '')));
         const on = document.querySelector('.mate.on')?.getBoundingClientRect(); const strip = document.querySelector('.mates')?.getBoundingClientRect();
         if (!on || on.left < strip.left - 1 || on.left > strip.right - 20) out.push(innerWidth + ' the open tab of a profile is out of sight');
