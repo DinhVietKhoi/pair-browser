@@ -80,6 +80,7 @@ before(async () => {
     if (q.url === '/data.json') return r.writeHead(200, { 'content-type': 'application/json' }).end('{"orders":[{"id":7}]}');
     if (q.url.startsWith('/api/items')) return r.writeHead(200, { 'content-type': 'application/json' }).end('{"items":[{"id":1}],"total":1}');
     r.setHeader('content-type', 'text/html');
+    if (q.url.startsWith('/google/ListAccounts')) return q.method !== 'POST' || !/SID=/.test(q.headers.cookie) ? r.writeHead(400).end() : r.end(JSON.stringify(['gaia.l.a.r', [['gaia.l.a', 1, 'Lan Tran', 'lan@example.com', '', 1, 1, 0]]]));
     if (q.url === '/article') return r.end(`<title>Page /article</title><nav>MENU</nav><article><h1>Rice</h1>${'<p>' + 'Rice grows in wet fields. '.repeat(20) + '</p><p onclick="x()">Second <a href="javascript:alert(1)">bad</a></p>'}</article>`);
     if (q.url === '/react.js') return r.writeHead(200, { 'content-type': 'text/javascript' }).end(reactApp);
     if (q.url === '/react') return r.end('<title>Page /react</title><div id="r"></div><script src="/react.js"></script>');
@@ -89,6 +90,7 @@ before(async () => {
     r.end(`<meta name="viewport" content="width=device-width"><title>Page ${q.url}</title><h1>needle ${q.url} needle</h1><input id="name">`);
   });
   await new Promise((r) => web.listen(0, r));
+  env.PAIR_GOOGLE = `http://localhost:${web.address().port}/google`;
   env.PAIR_RELEASES = `http://localhost:${web.address().port}/releases`;
   base = `http://site.localhost:${web.address().port}`;
   writeFileSync(join(home, 'config.mjs'), `export default { agentHosts: ['localhost'], downloadsDir: ${JSON.stringify(join(home, 'downloads'))}, shotsDir: ${JSON.stringify(join(home, 'shots'))} }`);
@@ -202,6 +204,36 @@ test('profiles keep separate cookies and names are unique', async () => {
     return list.length === 2 && list;
   });
   assert.deepEqual((await Promise.all(pages.map((p) => evalIn(p, 'document.cookie')))).sort(), ['', 'who=first']);
+});
+
+test('profiles are edited, show who is signed in and can keep their tabs apart', async () => {
+  const find = async (label) => (await state()).profiles.find((p) => p.label === label);
+  const { id } = await find('Manager');
+  assert.equal((await cmd('saveProfile', { id, label: 'Boss', color: '#0e8fa3' })).id, id);
+  assert.match((await cmd('saveProfile', { id: 'default', label: 'boss' })).error, /already/);
+  await cmd('saveProfile', { id: 'default', label: 'Me' });
+  await until('new names', async () => (await find('Boss'))?.color === '#0e8fa3' && (await state()).tabs.some((t) => t.label === 'Boss') && (await find('Me'))?.id === 'default');
+  assert.equal((await find('Boss')).account, null);
+  await open('/google-in');
+  await cmd('switchProfile', { id });
+  await cmd('new');
+  await cmd('go', { url: `${base.replace('site.', '')}/signs-in` });
+  const page = await attach(/\/signs-in$/);
+  await page(`document.cookie = 'SID=1; path=/'`);
+  await until('the account', async () => (await find('Boss')).account?.email === 'lan@example.com');
+  assert.equal((await find('Me')).account, null);
+  await cmd('separate', { on: true });
+  await until('only its tabs', async () => (await state()).tabs.every((t) => t.label === 'Boss'));
+  await cmd('switchProfile', { id: 'default' });
+  await until('the other tabs', async () => (await state()).profile === 'default' && (await state()).tabs.every((t) => t.label === 'Me'));
+  await cmd('separate', { on: false });
+  await cmd('saveProfile', { id: 'default', label: 'Default' });
+  await cmd('switchProfile', { id });
+  await until('everything back', async () => new Set((await state()).tabs.map((t) => t.label)).size > 1);
+  await cmd('close', { id: (await state()).active });
+  await cmd('activate', { id: (await state()).tabs.find((t) => t.url.endsWith('/google-in')).id });
+  await cmd('close', { id: (await state()).active });
+  await cmd('activate', { id: (await state()).tabs.findLast((t) => t.url.endsWith('/me')).id });
 });
 
 test('the grid shows one page at three sizes', async () => {
@@ -569,7 +601,7 @@ test('no label is cut off or spills out of its button', async () => {
       state = keep; pane = was; paneKey = ''; draw();
       return [...new Set(out)];
     })()`)));
-    for (const name of ['showProfiles', 'showSets', 'showPlaces', 'showLogins', 'showHistory', 'showDownloads', 'showSketch'])
+    for (const name of ['showProfiles', 'editProfile', 'showSets', 'showPlaces', 'showLogins', 'showHistory', 'showDownloads', 'showSketch'])
       found.push(...(await ui(`Promise.resolve(${name}()).then(() => { const r = scan(innerWidth + ' ${name}'); hide(); return r; })`)));
   }
   await send('Emulation.clearDeviceMetricsOverride');

@@ -6,6 +6,7 @@ import { join, parse } from 'node:path';
 import { DOWNLOADS, SHOTS } from './config.mjs';
 
 const file = (name) => join(app.getPath('userData'), `${name}.json`);
+app.setMaxListeners(40);
 export function store(name, initial) {
   let value = initial;
   let timer = null;

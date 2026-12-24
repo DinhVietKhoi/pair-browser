@@ -304,19 +304,59 @@ const saver = (name, after) => async (e) => {
   setTimeout(after, 200);
 };
 
-function showProfiles() {
+const paint = (el, color) => {
+  if (color) el.style.setProperty('--tint', color);
+  return el;
+};
+const portrait = (p) => paint(h('span', { class: 'who-is', 'aria-hidden': 'true' }, p.account?.photo ? h('img', { src: p.account.photo, alt: '' }) : p.label.slice(0, 1).toUpperCase()), p.color);
+const signedInAs = (p) => (p.account ? (p.account.email ?? 'Signed in to Google') : 'Not signed in to Google');
+
+function showProfiles(fresh = true) {
   const tab = state.tabs.find((t) => t.id === state.active);
+  const row = (p) => h('div', { class: `line person${p.id === state.profile ? ' here' : ''}` },
+    h('button', { class: 'open', title: p.id === state.profile ? 'You are using this profile' : `Switch to ${p.label}`, onclick: () => { hide(); if (p.id !== state.profile) cmd('switchProfile', { id: p.id }); } },
+      portrait(p),
+      h('span', { class: 'names' }, h('b', {}, p.label), h('span', { class: 'dim' }, signedInAs(p)))),
+    p.isPrivate && h('span', { class: 'pill' }, 'Hidden from agents'),
+    p.id === state.profile ? h('span', { class: 'pill good' }, 'In use') : p.tabs > 0 && h('span', { class: 'dim' }, `${p.tabs} ${p.tabs === 1 ? 'tab' : 'tabs'}`),
+    tab?.url && !tab.agent && p.id !== state.profile && h('button', { class: 'quiet', title: `Open ${hostOf(tab.url)} as ${p.label}`, onclick: () => { hide(); cmd('openAs', { profile: p.id }); } }, 'Open this page'),
+    h('button', { class: 'quiet', onclick: () => { hide(); cmd('googleAccount', { id: p.id }); } }, p.account ? 'Account' : 'Sign in'),
+    h('button', { class: 'quiet', 'aria-label': `Edit ${p.label}`, onclick: () => editProfile(p) }, 'Edit'));
   show('panel', panel('Profiles',
     h('p', { class: 'dim' }, 'Each profile keeps its own sign-ins, so you can be several people on one site at once.'),
-    h('div', { class: 'lines' }, state.profiles.map((p) => {
-      const dot = h('i', { class: 'dot' });
-      if (p.color) dot.style.background = p.color;
-      return h('div', { class: 'line' }, dot, h('b', {}, p.label), p.isPrivate && h('span', { class: 'pill' }, 'Hidden from agents'), p.id === state.profile && h('span', { class: 'pill good' }, 'This tab'),
-        h('button', { class: 'quiet push', onclick: () => { hide(); cmd('new', { profile: p.id }); } }, 'New tab'),
-        tab?.url && !tab.agent && p.id !== state.profile && h('button', { class: 'quiet', onclick: () => { hide(); cmd('openAs', { profile: p.id }); } }, 'Open this page'),
-        !p.fixed && p.id !== 'default' && h('button', { class: 'quiet', onclick: () => cmd('dropProfile', { id: p.id }).then(() => setTimeout(showProfiles, 200)) }, 'Delete'));
-    })),
-    h('form', { class: 'row', onsubmit: saver('saveProfile', showProfiles) }, field('label', { placeholder: 'Name, such as Manager', maxlength: '40' }), h('label', { class: 'row' }, h('input', { type: 'checkbox', name: 'isPrivate' }), 'Hide from agents'), h('button', { class: 'primary' }, 'Create profile'), h('span', { class: 'err', role: 'alert' }))));
+    h('div', { class: 'lines' }, state.profiles.map(row)),
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onclick: () => editProfile() }, 'Add a profile'),
+      h('label', { class: 'row push' }, h('input', { type: 'checkbox', class: 'switch', checked: state.separate, onchange: (e) => cmd('separate', { on: e.currentTarget.checked }) }), 'Show only the tabs of the profile in use'))));
+  if (fresh) cmd('accounts').then(() => setTimeout(() => $('drop').querySelector('.person') && showProfiles(false), 200));
+}
+
+function editProfile(p) {
+  const free = state.colors.find((c) => !state.profiles.some((x) => x.color === c)) ?? state.colors[0];
+  const chosen = p?.color ?? (p ? null : free);
+  const back = () => setTimeout(showProfiles, 200);
+  show('panel', panel(p ? `Edit ${p.label}` : 'Add a profile',
+    h('form', { class: 'sheet', onsubmit: async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget;
+      const d = Object.fromEntries(new FormData(form));
+      const r = await cmd('saveProfile', { id: p?.id, label: d.label, color: d.color, isPrivate: d.isPrivate === 'on', start: d.start === 'on' });
+      if (r?.error) return (form.querySelector('.err').textContent = r.error);
+      if (d.google !== 'on') return back();
+      hide();
+      cmd('googleAccount', { id: r.id });
+    } },
+      h('label', { class: 'field' }, h('span', {}, 'Name'), field('label', { placeholder: 'Such as Work or Manager', value: p?.label ?? '', maxlength: '40', required: true })),
+      h('fieldset', { class: 'field' }, h('legend', {}, 'Color'), h('div', { class: 'row' }, state.colors.map((c, i) => paint(h('input', { type: 'radio', name: 'color', value: c, class: 'swatch', checked: c === chosen, 'aria-label': `Color ${i + 1}` }), c)))),
+      !p?.fixed && p?.id !== 'default' && h('label', { class: 'row' }, h('input', { type: 'checkbox', name: 'isPrivate', checked: !!p?.isPrivate }), 'Hide its tabs from agents'),
+      !p?.start && h('label', { class: 'row' }, h('input', { type: 'checkbox', name: 'start' }), 'Use it for links opened from other apps and for the first tab'),
+      !p && h('label', { class: 'row' }, h('input', { type: 'checkbox', name: 'google', checked: true }), 'Sign in to Google next'),
+      h('p', { class: 'err', role: 'alert' }),
+      h('div', { class: 'row' },
+        h('button', { class: 'primary' }, p ? 'Save' : 'Add profile'),
+        h('button', { class: 'quiet', type: 'button', onclick: () => showProfiles(false) }, 'Cancel'),
+        p && h('button', { class: 'quiet push', type: 'button', onclick: () => cmd('signOutProfile', { id: p.id }).then((r) => !r?.kept && back()) }, 'Sign out everywhere'),
+        p && !p.fixed && p.id !== 'default' && h('button', { class: 'quiet bad', type: 'button', onclick: () => cmd('dropProfile', { id: p.id }).then(back) }, 'Delete')))));
   $('drop').querySelector('input').focus();
 }
 async function showSketch() {
@@ -538,7 +578,7 @@ function drawBar(tab) {
   const p = state.profiles.find((x) => x.id === state.profile);
   $('profile').hidden = !!tab?.agent;
   $('profile').lastElementChild.textContent = state.profile === 'temporary' ? 'Private' : (p?.label ?? tab?.label ?? 'Default');
-  $('profile').firstElementChild.style.background = tab?.color ?? 'var(--soft)';
+  $('profile').firstElementChild.replaceWith(portrait(p ?? { label: $('profile').lastElementChild.textContent, color: tab?.color }));
   document.body.classList.toggle('grid', !!state.grid);
   if (state.failed) {
     $('why').textContent = explain(state.failed);

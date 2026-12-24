@@ -44,7 +44,7 @@ It also fakes GraphQL responses (error, empty, slow) without code changes, shows
 
 ## For web development
 
-- **Profiles**: be several people on one site at once, each with its own sign-ins. You create them in the app.
+- **Profiles**: be several people on one site at once, each with its own sign-ins. Give each a name and a color, see which Google account it uses, switch between them, and show only the tabs of the one in use. Pair Browser asks Google for the account's name and picture only when that profile is signed in to Google.
 - **Grid**: up to nine live tabs side by side (⌘⇧G), or one page at desktop, tablet and phone size.
 - **Commands**: type `>` in the address bar to open the page as another profile or on another environment, slow the network down, go offline, or switch light and dark.
 - **Requests** lists GraphQL and REST calls with what was sent and returned. Fake an error, an empty or a slow response with one click, or copy the call as cURL.

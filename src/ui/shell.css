@@ -149,7 +149,7 @@ details summary span:first-child { flex: 1; min-width: 0; overflow: hidden; text
 #profile { display: flex; align-items: center; gap: 7px; height: 34px; max-width: 150px; padding: 0 11px; background: var(--panel); border: 1px solid var(--line); border-radius: 11px; -webkit-app-region: no-drag; }
 #profile:hover { border-color: var(--agent); }
 #profile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#profile i, .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--soft); flex: none; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--soft); flex: none; }
 .tab .who:not(.agent) { background: var(--soft); }
 .tab.mixed .who:not(.agent) { background: var(--tint); }
 .tab.shown { outline: 1.5px solid var(--agent); outline-offset: -1.5px; }
@@ -181,7 +181,7 @@ details summary span:first-child { flex: 1; min-width: 0; overflow: hidden; text
 .line .open .dim { flex: none; }
 .line { display: flex; align-items: center; gap: 10px; min-height: 38px; padding: 2px 4px; border-top: 1px solid var(--line); }
 .line b { font-weight: 600; }
-.panel input:not([type=checkbox]) { height: 32px; padding: 0 10px; min-width: 200px; background: var(--raised); border: 1px solid var(--line); border-radius: 9px; }
+.panel input:not([type=checkbox], [type=radio]) { height: 32px; padding: 0 10px; min-width: 200px; background: var(--raised); border: 1px solid var(--line); border-radius: 9px; }
 .panel form { flex-wrap: wrap; }
 #grid { height: 100%; display: grid; grid-auto-rows: minmax(0, 1fr); gap: 8px; background: var(--shell); }
 .cell { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--panel); border: 1.5px solid var(--line); border-radius: 11px; overflow: hidden; }
@@ -254,3 +254,28 @@ body.grid main { grid-template-columns: minmax(0, 1fr); }
 .agentline { flex-wrap: wrap; }
 @media (max-width: 1240px) { #sizes { display: none; } }
 @media (max-width: 1440px) { body:has(#rec:not([hidden]), #update:not([hidden])) #sizes { display: none; } }
+
+.who-is { --tint: var(--soft); display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: color-mix(in srgb, var(--tint) 20%, var(--panel)); color: color-mix(in srgb, var(--tint) 55%, var(--ink)); font-weight: 700; }
+.who-is img { width: 100%; height: 100%; object-fit: cover; }
+#profile { padding-left: 6px; }
+#profile .who-is { width: 22px; height: 22px; font-size: 11px; }
+.person { min-height: 50px; }
+.who-is:has(img) { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--tint); }
+.person .quiet { min-width: 66px; text-align: center; }
+.person .open { flex: 1; align-items: center; }
+.person .open:hover { background: var(--raised); }
+.person .names { display: grid; min-width: 0; line-height: 1.35; }
+.person .names .dim { flex: none; }
+.sheet { display: grid; gap: 14px; justify-items: start; }
+.sheet > .row:last-child { width: 100%; }
+.sheet fieldset { border: 0; padding: 0; }
+.field { display: grid; gap: 5px; }
+.field legend { padding: 0 0 5px; }
+.swatch { appearance: none; width: 26px; height: 26px; margin: 0; border-radius: 50%; background: var(--tint); cursor: pointer; }
+.swatch:checked { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--tint); }
+.quiet.bad { color: var(--bad); }
+.sheet .err:empty { display: none; }
+input.switch { appearance: none; flex: none; position: relative; width: 34px; height: 20px; margin: 0; border-radius: 99px; background: var(--soft); cursor: pointer; transition: background .15s; }
+input.switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--panel); transition: translate .15s; }
+input.switch:checked { background: var(--agent); }
+input.switch:checked::after { translate: 14px; }

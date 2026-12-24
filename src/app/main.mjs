@@ -12,7 +12,8 @@ import { compare } from './compare.mjs';
 import { calc, cleanUrl, ENGINES, searchUrl, siteSearch } from './find.mjs';
 import { createSync } from './sync.mjs';
 import { createGuard } from './guard.mjs';
-import { allProfiles, DEFAULT, dropEnvironment, dropProfile, environments, saveEnvironment, saveProfile } from './profiles.mjs';
+import { accountOf, refreshAccount, watchAccount } from './accounts.mjs';
+import { allProfiles, COLORS, dropEnvironment, dropProfile, environments, profileOf, saveEnvironment, saveProfile, startProfile, startWith } from './profiles.mjs';
 import { createVault } from './vault.mjs';
 import { createPolicy, withoutSecrets } from './policy.mjs';
 import { toolsMenu } from './tools.mjs';
@@ -119,6 +120,7 @@ function prepare(partition, own) {
     ads.watch(s);
     vault.watch(s);
   }
+  if (own && !test && !partition.startsWith('temporary-')) watchAccount(partition, () => push());
   handleDownloads(s, own, notify);
   const granted = (permission) => ['clipboard-sanitized-write', 'fullscreen'].includes(permission) || !!testGrants.get(partition)?.has(permission);
   s.setPermissionCheckHandler((_wc, permission, origin) => (own && !test ? alreadyMayUse(origin, permission) : granted(permission)));
@@ -217,6 +219,11 @@ function saveSession() {
   lastSession.set({ tabs: list.map((t) => ({ title: withoutSecrets(t.title ?? t.wc.getTitle()), url: withoutSecrets(t.url ?? t.wc.getURL()), partition: t.partition, label: t.label, isPrivate: t.isPrivate ?? t.private, pinned: !!t.pinned })), active: list.findIndex((t) => t.id === active) });
 }
 
+function startTab() {
+  const { partition, label, isPrivate } = startProfile();
+  return newTab({ partition, label, isPrivate });
+}
+
 function restoreSession() {
   const { tabs: list, active: at } = lastSession.get();
   for (const t of list) {
@@ -225,7 +232,7 @@ function restoreSession() {
   }
   const id = [...asleep.keys()][at] ?? [...asleep.keys()].at(-1);
   if (id) wake(id);
-  else newTab();
+  else startTab();
 }
 
 const TEST_PERMISSIONS = { 'clipboard-write': 'clipboard-sanitized-write', camera: 'media', microphone: 'media' };
@@ -258,6 +265,7 @@ const isTest = (tab) => tab.partition.startsWith('test-');
 const isWatched = (tab) => !!tab.owner || isTest(tab);
 
 function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner = null, isPrivate = false, temporary = false, background = false, restore = null } = {}) {
+  if (!owner) isPrivate = profileOf(partition)?.isPrivate ?? isPrivate;
   prepare(partition, !owner);
   const tab = new Tab({ id, partition, label, owner, restore });
   tab.private = isPrivate || temporary;
@@ -517,7 +525,7 @@ function shortcut(input) {
   const key = input.key.toLowerCase();
   const tab = tabs.get(active);
   if (key === 't' && input.shift) reopen(); else if (key === 't') commands.new();
-  else if (/^[1-9]$/.test(key)) activate((key === '9' ? ordered().at(-1) : ordered()[key - 1])?.id);
+  else if (/^[1-9]$/.test(key)) activate((key === '9' ? visible().at(-1) : visible()[key - 1])?.id);
   else if (key === '[') tab?.wc.navigationHistory.goBack();
   else if (key === ']') tab?.wc.navigationHistory.goForward();
   else if (key === '0') tab?.wc.setZoomLevel(0);
@@ -577,7 +585,15 @@ async function refreshServers() {
   push();
 }
 
-const colorOf = (t) => (t.temporary ? '#5f6b7a' : (allProfiles().find((p) => p.partition === t.partition)?.color ?? null));
+const colorOf = (t) => (t.temporary ? '#5f6b7a' : (profileOf(t.partition)?.color ?? null));
+const labelOf = (t) => (t.owner || t.temporary ? t.label : (profileOf(t.partition)?.label ?? t.label));
+const separate = () => !!settings.get().separate;
+function visible() {
+  const here = tabs.get(active);
+  const all = ordered();
+  if (!separate() || grid || !here || here.owner) return all;
+  return all.filter((t) => t.owner || (here.temporary ? t.temporary : t.partition === here.partition && !t.temporary));
+}
 
 function push() {
   if (timer) return;
@@ -608,11 +624,12 @@ function push() {
         starred: !!tab && isBookmarked(tab.wc.getURL()),
         bookmarks: listBookmarks().slice(-12),
         recent: recent(),
-        tabs: ordered().map((t) => asleep.has(t.id) ? { id: t.id, title: t.title, url: t.url, label: t.label, pinned: !!t.pinned, icon: t.icon, color: colorOf(t), asleep: true } : ({
+        separate: separate(),
+        tabs: visible().map((t) => asleep.has(t.id) ? { id: t.id, title: t.title, url: t.url, label: labelOf(t), pinned: !!t.pinned, icon: t.icon, color: colorOf(t), asleep: true } : ({
           id: t.id,
           title: t.wc.getTitle(),
           url: t.failed?.url ?? t.wc.getURL().replace(/^about:blank$/, ''),
-          label: t.label,
+          label: labelOf(t),
           pinned: !!t.pinned,
           color: colorOf(t),
           group: t.owner,
@@ -641,7 +658,8 @@ function push() {
         progress,
         canLoadTests: !!config.progress && !readsFolders(),
         local,
-        profiles: allProfiles().map(({ id, label, color, isPrivate, fixed }) => ({ id, label, color, isPrivate, fixed })),
+        profiles: allProfiles().map(({ id, label, color, isPrivate, fixed, partition }) => ({ id, label, color, isPrivate, fixed, start: id === startProfile().id, tabs: ordered().filter((t) => !t.owner && !t.temporary && t.partition === partition).length, account: accountOf(partition) })),
+        colors: COLORS,
         profile: tab && !tab.owner ? (tab.temporary ? 'temporary' : (allProfiles().find((p) => p.partition === tab.partition)?.id ?? null)) : null
       })
     );
@@ -683,7 +701,7 @@ const commands = {
   },
   new: ({ profile } = {}) => {
     const here = tabs.get(active);
-    const p = allProfiles().find((x) => (profile ? x.id === profile : x.partition === here?.partition)) ?? DEFAULT;
+    const p = allProfiles().find((x) => (profile ? x.id === profile : x.partition === here?.partition)) ?? startProfile();
     const tab = newTab({ partition: p.partition, label: p.label, isPrivate: p.isPrivate });
     if (p.url && profile) tab.open(p.url).catch((e) => tab.addError('app', e.message));
     else focusAddress();
@@ -765,11 +783,51 @@ const commands = {
   },
   saveProfile: (p) => {
     const r = saveProfile(p);
+    if (r.error) return r;
+    if (p.start) startWith(r.id);
+    const { partition, isPrivate } = allProfiles().find((x) => x.id === r.id);
+    for (const t of tabs.values()) if (!t.owner && t.partition === partition) t.private = !!isPrivate;
+    for (const t of asleep.values()) if (t.partition === partition) t.isPrivate = !!isPrivate;
+    saveSession();
     push();
     return r;
   },
+  separate: ({ on }) => {
+    settings.set({ ...settings.get(), separate: !!on });
+    push();
+  },
+  switchProfile: ({ id }) => {
+    const p = allProfiles().find((x) => x.id === id);
+    if (!p) return;
+    const mine = ordered().filter((t) => !t.owner && !t.temporary && t.partition === p.partition);
+    const next = mine.sort((a, b) => (b.id === active) - (a.id === active) || (b.seen ?? 0) - (a.seen ?? 0))[0];
+    if (next) activate(next.id);
+    else commands.new({ profile: id });
+  },
+  accounts: async () => {
+    await Promise.allSettled(allProfiles().map((p) => refreshAccount(p.partition)));
+    push();
+  },
+  googleAccount: ({ id }) => {
+    const p = allProfiles().find((x) => x.id === id);
+    if (!p) return;
+    const url = accountOf(p.partition) ? 'https://myaccount.google.com/' : 'https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmyaccount.google.com%2F';
+    newTab({ partition: p.partition, label: p.label, isPrivate: p.isPrivate }).open(url).catch(() => {});
+  },
+  signOutProfile: async ({ id }) => {
+    const p = allProfiles().find((x) => x.id === id);
+    if (!p) return;
+    const { response } = await dialog.showMessageBox(win, { type: 'question', message: `Sign ${p.label} out of every site?`, detail: 'Cookies and site data of this profile are erased and its tabs reload. Bookmarks, history and saved passwords are kept.', buttons: ['Sign Out Everywhere', 'Cancel'], defaultId: 1, cancelId: 1 });
+    if (response) return { kept: true };
+    const s = session.fromPartition(p.partition);
+    await s.clearStorageData();
+    await refreshAccount(p.partition);
+    for (const t of tabs.values()) if (!t.owner && t.partition === p.partition && !blank(t)) t.wc.reload();
+    push();
+    return {};
+  },
   dropProfile: async ({ id }) => {
-    const p = allProfiles().find((x) => x.id === id && !x.fixed && x.id !== DEFAULT.id);
+    const p = allProfiles().find((x) => x.id === id && !x.fixed && x.id !== 'default');
     if (!p) return;
     const { response } = await dialog.showMessageBox(win, { type: 'question', message: `Delete the profile ${p.label}?`, detail: 'Its tabs close and its sign-ins are erased. Saved passwords and bookmarks are kept.', buttons: ['Delete Profile', 'Cancel'], defaultId: 1, cancelId: 1 });
     if (response) return;
@@ -857,7 +915,7 @@ const commands = {
     else if (/^(localhost|127\.)/.test(u)) u = `http://${u}`;
     else if (!/^https?:\/\//.test(u)) u = /^[^\s/]+\.[a-z]{2,}(\/|$|:)/i.test(u) ? `https://${u}` : searchUrl(u, engine());
     if (isBlocked(u)) return { error: 'This host is blocked in config.mjs.' };
-    const tab = tabs.get(active) ?? newTab();
+    const tab = tabs.get(active) ?? startTab();
     tab.open(u).then(refreshServers).catch((e) => tab.addError('app', e.message));
   },
   move: ({ id, before }) => moveTab(id, before),
@@ -868,7 +926,7 @@ const commands = {
   },
   suggest: ({ text }) => {
     const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-    const open = ordered().filter((t) => t.id !== active).map((t) => ({ tab: t.id, url: t.url ?? t.wc.getURL(), title: t.title ?? t.wc.getTitle(), label: t.label }));
+    const open = ordered().filter((t) => t.id !== active).map((t) => ({ tab: t.id, url: t.url ?? t.wc.getURL(), title: t.title ?? t.wc.getTitle(), label: labelOf(t) }));
     const live = open.filter((t) => t.url && words.length && words.every((w) => `${t.title} ${t.url}`.toLowerCase().includes(w))).slice(0, 4);
     return [...live, ...suggest(text).filter((x) => !live.some((t) => t.url === x.url)).slice(0, 6)];
   },
@@ -1314,7 +1372,7 @@ const bringUp = () => {
   win.focus();
 };
 const openOutside = (url) => /^https?:/.test(url ?? '') && app.whenReady().then(() => setTimeout(() => {
-  newTab().open(url).catch(() => {});
+  startTab().open(url).catch(() => {});
   bringUp();
 }, chrome ? 0 : 500));
 app.on('open-url', (e, url) => {
