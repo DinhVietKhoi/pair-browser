@@ -663,7 +663,7 @@ test('no label is cut off or spills out of its button', async () => {
         if (c.overflowX === 'auto' || c.overflowX === 'scroll') break;
         if (c.overflowX !== 'visible' && (b.right > r.right + 1 || b.left < r.left - 1)) { say('is cut'); break; }
       }
-      if (!el.closest('#tabs') && b.right > innerWidth + 1) say('is off screen');
+      if (!el.closest('#tabs, .mates') && b.right > innerWidth + 1) say('is off screen');
     }
     return bad;
   }; 0`);
@@ -684,6 +684,12 @@ test('no label is cut off or spills out of its button', async () => {
       for (const agents of [[], ['Claude']]) for (const recording of [null, 12]) for (const connected of [false, true]) for (const id of Object.keys(panes)) {
         state = { ...keep, dev: true, agents, connected, recording, picks, errors, requests, progress, update: { version: '10.12.14', phase: 'loading', percent: 88 } };
         lastPick = 999; pane = id; paneKey = ''; draw(); out.push(...scan(innerWidth + ' ' + id + (recording ? ' recording' : '')));
+      }
+      for (const recording of [null, 12]) for (const update of [null, { version: '10.12.14', phase: 'loading', percent: 88 }]) {
+        state = { ...keep, dev: true, agents: ['Claude'], connected: true, recording, update, sessions: [{ id: 'a', name: 'Claude', folder: 'shop', tabs: 0 }, { id: 'b', name: 'Codex', folder: 'shop', tabs: 0 }], grid: [keep.active], gridBy: 'profiles', profiles: [keep.profiles[0], { ...keep.profiles[0], id: 'z', label: 'Work' }] };
+        draw(); out.push(...scan(innerWidth + ' grid' + (recording ? ' recording' : '')));
+        const on = document.querySelector('.mate.on')?.getBoundingClientRect(); const strip = document.querySelector('.mates')?.getBoundingClientRect();
+        if (!on || on.left < strip.left - 1 || on.left > strip.right - 20) out.push(innerWidth + ' the open tab of a profile is out of sight');
       }
       state = { ...state, picks: [], agents: [], sessions: [], connected: false }; pane = 'picks'; paneKey = ''; draw(); out.push(...scan(innerWidth + ' guide'));
       state = keep; pane = was; paneKey = ''; draw();

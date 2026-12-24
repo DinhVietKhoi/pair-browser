@@ -161,6 +161,7 @@ function drawGrid() {
       if (t.color) el.style.setProperty('--tint', t.color);
       return el;
     }));
+  for (const el of document.querySelectorAll('.mate.on')) el.parentElement.scrollLeft = el.offsetLeft - el.parentElement.offsetLeft - 40;
   sendArea();
 }
 function sendArea() {

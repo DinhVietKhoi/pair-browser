@@ -332,3 +332,4 @@ input.switch:checked::after { translate: 14px; }
 .option.tall { flex-direction: column; align-items: stretch; }
 .picks { display: flex; flex-wrap: wrap; gap: 6px; }
 
+@media (max-width: 1000px) { body:has(#rec:not([hidden]), #update:not([hidden])) :is(#agents, #gridby) { display: none; } }
