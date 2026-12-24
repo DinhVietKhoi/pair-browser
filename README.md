@@ -1,51 +1,53 @@
-<img src="assets/icon.png" width="112" alt="">
+<div align="center">
+
+<img src="assets/icon.png" width="104" alt="">
 
 # Pair Browser
 
-A desktop browser for building web apps with a coding agent. You click an element and write what should change. The agent gets the React component, the source file and line, the styles and a screenshot, then edits the code and checks the result in its own tab.
+### Point at the bug. Your agent fixes it.
 
-[Tiếng Việt](README.vi.md)
+A browser for you and your coding agent. Works with Claude Code, Codex, Gemini CLI, VS Code and any other agent that speaks MCP.
 
-![Pair Browser start page](assets/start.png)
+**macOS · Windows · Linux · open source**
 
-## The problem
+[**Install**](#install) · [Connect your agent](#connect-your-agent) · [Tiếng Việt](README.vi.md)
 
-Your everyday browser holds your mail, your chats and your personal accounts. It is also where you build and test, and where your agent works. That causes trouble for both of you.
+</div>
 
-**For you**
+![A cart page with a checkout button that sticks out of its box. The side panel names the component, CheckoutButton, above a note asking to line it up.](assets/demo.png)
 
-- To report a UI problem you describe it in words or paste a screenshot. The agent then searches the code for the right component and sometimes picks the wrong one.
-- Work tabs, personal tabs, extensions and accounts share one window.
-- With several git worktrees running, `localhost:3000` does not say which branch you are looking at.
-- Console errors, failed requests and build errors sit in different places, and you copy them by hand.
+You know which button is broken. Your agent does not. So you type *"the green one, bottom right, no, the other one"*, paste a screenshot, and watch it edit the wrong file.
 
-**For your agent**
+**Here you just click it:**
 
-- General browser tools work one click at a time. Each click needs a fresh page snapshot, and each snapshot costs tokens.
-- Agents sharing one browser share cookies, so one sign-in can log another out.
-- Nothing stops an agent from opening production.
-- Tokens in URLs and responses can end up in the conversation.
+1. **Click** the button that looks wrong.
+2. **Write** "line this up".
+3. **Paste** into your agent. It gets the React component, the styles and a screenshot. With Vite and React 19 it also gets the exact file and line.
 
-## What it does about it
+Then it fixes the code and checks the result in its own tab, while you watch its cursor move.
 
-| Problem | In Pair Browser |
+## Why you will want it
+
+| Today | With Pair Browser |
 |---|---|
-| Describing UI in words | Press **Show agent**, click an element, add a note, press Send. The agent reads component, `file:line`, styles and screenshot. |
-| Mixed-up tabs | A separate app with its own cookies. Agent tabs are marked and kept apart from yours. |
-| You can't see what the agent is doing | The agent has its own named cursor. Open its tab and watch it move, click and type. |
-| Which branch is this? | The address bar shows the git branch of the dev server. The start page lists the servers that are running. |
-| Errors in many places | **Issues** gathers console, exception, network and GraphQL errors. One button sends them to the agent. |
-| One click per call | `act` runs a whole list of steps, waits after each and returns only what changed, plus toasts, requests and errors. |
-| Agents logging each other out | Every account has its own cookie jar. Two agents cannot use the same account at once. |
-| Production accidents | Agents open only the hosts you allow. Blocked hosts never load, for them or for you. |
-| Leaked tokens | JWTs and token fields are hidden before a result reaches the agent. |
+| You describe the UI in words | Click it. The agent gets the component, styles and a screenshot |
+| "What is it doing in there?" | The agent has its own named cursor. Watch it move, click and type |
+| Log out, log in as admin, log out again | Admin on the left, customer on the right, both signed in |
+| Copy errors from three DevTools tabs | **Issues** collects them. One button sends them all |
+| Which branch is `localhost:3000`? | The git branch is in the address bar |
+| Your agents log each other out | Every test account has its own cookies |
+| "Did it just open production?" | Agents open only the sites you allow |
+| Tokens end up in the chat | JWTs and token fields are hidden before the agent sees them |
+| Every click costs the agent a new snapshot | One call runs a whole list of steps and returns only what changed |
 
-It also fakes GraphQL responses (error, empty, slow) without code changes, shows a page at fixed widths, compares two screenshots, and follows a test run.
+**And you can stay in it all day.** Ad blocking that covers YouTube, saved passwords, bookmarks from your old browser, picture in picture and tabs that sleep are built in. In four rounds of [measurements](#memory) it used less memory than Brave each time.
+
+It has no extensions and plays no Netflix. See [what it does not do](#what-it-does-not-do) before you switch.
 
 ## For web development
 
 - **Profiles**: be several people on one site at once, each with its own sign-ins. Give each a name and a color, see which Google account it uses, switch between them, and show only the tabs of the one in use. Pair Browser asks Google for the account's name and picture only when that profile is signed in to Google.
-- **Grid**: up to nine live tabs side by side (⌘⇧G), or one page at desktop, tablet and phone size.
+- **Grid**: tabs side by side, nine to a page (⌘⇧G), or one page at desktop, tablet and phone size.
 - **Commands**: type `>` in the address bar to open the page as another profile or on another environment, slow the network down, go offline, or switch light and dark.
 - **Requests** lists GraphQL and REST calls with what was sent and returned. Fake an error, an empty or a slow response with one click, or copy the call as cURL.
 - **Storage** shows cookies, local and session storage, and lets you change them. Agents cannot open it, but `evaluate` reaches the storage of their own tabs.
@@ -56,6 +58,7 @@ It also fakes GraphQL responses (error, empty, slow) without code changes, shows
 
 ## For everyday browsing
 
+- **English and Vietnamese**, following the language of your computer. Change it in **Settings > General > Language**.
 - **Block ads** is a switch in the bar. It covers YouTube too, with the open source Ghostery engine and public filter lists. Your dev hosts are left alone.
 - **Saved passwords** are encrypted with the system keychain, filled after your first click or key press on the page, and imported from a CSV file of another browser. Agents never get them.
 - **Dangerous sites** on public phishing and malware lists are stopped before they load.
@@ -79,8 +82,6 @@ Six identical pages, empty profiles, measured one browser at a time on a 16 GB M
 | Brave | 957 MB | 1,048 MB | 1,654 MB | 988 MB |
 | Chrome | 1,451 MB | not measured | 1,783 MB | not measured |
 | Cốc Cốc | 1,791 MB | not measured | not measured | not measured |
-
-The app speaks English and Vietnamese. It follows the language of your computer; change it in **Settings > General > Language**.
 
 For many tabs there is the **light grid**: the page you use runs, the others are pictures that sleep. Measured with Wikipedia articles, the grid open:
 

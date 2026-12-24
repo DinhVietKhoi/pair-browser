@@ -2,7 +2,7 @@
   "name": "pair-browser",
   "productName": "Pair Browser",
   "version": "0.7.0",
-  "description": "A desktop browser where you point at your web app and your coding agent sees the component, the source line and the errors.",
+  "description": "Point at the bug, your coding agent fixes it. A browser for you and your agent, on macOS, Windows and Linux.",
   "type": "module",
   "main": "src/app/main.mjs",
   "bin": {

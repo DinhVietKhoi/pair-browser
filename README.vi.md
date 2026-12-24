@@ -1,51 +1,53 @@
-<img src="assets/icon.png" width="112" alt="">
+<div align="center">
+
+<img src="assets/icon.png" width="104" alt="">
 
 # Pair Browser
 
-Browser riêng để làm web cùng coding agent. Bạn bấm vào một chỗ trên trang và ghi cần đổi gì. Agent nhận được React component, file và số dòng, style, ảnh chụp, rồi sửa code và tự kiểm lại trong tab riêng của nó.
+### Chỉ vào chỗ lỗi. Agent sửa cho bạn.
 
-[English](README.md)
+Trình duyệt cho bạn và coding agent của bạn. Dùng được với Claude Code, Codex, Gemini CLI, VS Code và mọi agent hỗ trợ MCP.
 
-![Màn mở đầu của Pair Browser](assets/start.png)
+**macOS · Windows · Linux · mã nguồn mở**
 
-## Bất cập hiện tại
+[**Cài đặt**](#cài-đặt) · [Kết nối agent](#kết-nối-agent) · [English](README.md)
 
-Chrome hằng ngày đang giữ mail, chat và tài khoản cá nhân. Nó cũng là chỗ bạn code, test, và là chỗ agent làm việc. Cả hai bên đều vướng.
+</div>
 
-**Phía bạn**
+![Trang giỏ hàng có nút thanh toán lòi ra khỏi khung. Bên phải hiện đúng tên component CheckoutButton và ghi chú nhờ căn lại.](assets/demo.png)
 
-- Muốn báo một lỗi UI thì phải tả bằng chữ hoặc dán ảnh. Agent phải tự mò xem đó là component nào, có khi sửa nhầm chỗ.
-- Tab công việc, tab cá nhân, extension, tài khoản nằm chung một cửa sổ.
-- Chạy nhiều git worktree thì nhìn `localhost:3000` không biết đang xem nhánh nào.
-- Lỗi console, request lỗi, lỗi build nằm mỗi nơi một ít, phải copy tay.
+Bạn biết nút nào đang lỗi, còn agent thì không. Thế là bạn gõ *"cái nút xanh, góc dưới bên phải, không phải, cái kia cơ"*, dán thêm tấm ảnh, rồi ngồi nhìn nó sửa nhầm file.
 
-**Phía agent**
+**Ở đây bạn chỉ cần bấm vào nó:**
 
-- Tool browser thông thường làm từng cú click một. Mỗi lần click lại phải đọc lại trang, mỗi lần đọc là tốn token.
-- Nhiều agent chung một browser thì chung cookie, người này đăng nhập là người kia bị đá ra.
-- Không có gì chặn agent mở nhầm production.
-- Token trong URL và response có thể lọt vào đoạn chat.
+1. **Bấm** vào nút bị lệch.
+2. **Viết** "căn lại cái này".
+3. **Dán** cho agent. Nó nhận được React component, style và ảnh chụp. Nếu dùng Vite và React 19 thì có luôn đúng file, đúng dòng.
 
-## Pair Browser giải quyết thế nào
+Sau đó nó sửa code rồi tự kiểm lại trong tab riêng, còn bạn ngồi xem con trỏ của nó chạy.
 
-| Bất cập | Trong Pair Browser |
+## Vì sao bạn sẽ thích
+
+| Bây giờ | Với Pair Browser |
 |---|---|
-| Phải tả UI bằng chữ | Bấm **Chỉ cho agent**, chọn phần tử, ghi yêu cầu, bấm Send. Agent đọc được component, `file:line`, style và ảnh. |
-| Tab lẫn lộn | App riêng, cookie riêng. Tab của agent có dấu riêng và tách khỏi tab của bạn. |
-| Không thấy agent đang làm gì | Agent có con trỏ chuột riêng, gắn tên. Mở tab của nó là thấy nó di chuyển, bấm, gõ. |
-| Không biết đang ở nhánh nào | Thanh địa chỉ hiện nhánh git của dev server. Màn mở đầu liệt kê các server đang chạy. |
-| Lỗi nằm rải rác | **Lỗi** gom lỗi console, exception, network, GraphQL. Một nút gửi hết cho agent. |
-| Mỗi lệnh một cú click | `act` chạy cả chuỗi thao tác, tự chờ sau mỗi bước, chỉ trả phần thay đổi kèm toast, request, lỗi. |
-| Agent đá phiên của nhau | Mỗi tài khoản một kho cookie riêng. Hai agent không dùng chung một tài khoản cùng lúc. |
-| Lỡ tay vào production | Agent chỉ mở được host bạn cho phép. Host bị chặn thì không ai mở được, kể cả bạn. |
-| Lộ token | JWT và các trường token bị che trước khi kết quả tới agent. |
+| Tả giao diện bằng chữ | Bấm vào là xong. Agent có component, style và ảnh |
+| "Nó đang làm gì trong đó vậy?" | Agent có con trỏ riêng, gắn tên. Xem nó di chuyển, bấm, gõ |
+| Đăng xuất, vào admin, lại đăng xuất | Admin bên trái, khách bên phải, cả hai cùng đăng nhập |
+| Gom lỗi từ ba tab DevTools | Mục **Lỗi** gom sẵn. Một nút gửi hết |
+| `localhost:3000` là nhánh nào? | Nhánh git hiện ngay trên thanh địa chỉ |
+| Các agent đá nhau ra khỏi tài khoản | Mỗi tài khoản test có cookie riêng |
+| "Nó vừa mở production à?" | Agent chỉ mở được trang bạn cho phép |
+| Token lọt vào đoạn chat | JWT và trường token bị che trước khi agent thấy |
+| Mỗi cú click agent lại phải đọc lại trang | Một lệnh chạy cả chuỗi bước, chỉ trả về phần thay đổi |
 
-Ngoài ra còn giả response GraphQL (lỗi, rỗng, chậm) mà không sửa code, xem trang ở các bề ngang cố định, so hai ảnh chụp, theo dõi lượt test đang chạy.
+**Dùng cả ngày cũng được.** Có sẵn chặn quảng cáo (cả YouTube), lưu mật khẩu, lấy bookmark từ trình duyệt cũ, hình trong hình và tab tự ngủ. Qua bốn vòng [đo RAM](#ram), vòng nào nó cũng tốn ít hơn Brave.
+
+Nó không cài được extension và không xem được Netflix. Đọc [những gì nó không làm](#những-gì-nó-không-làm) trước khi chuyển hẳn.
 
 ## Cho lập trình web
 
 - **Profile**: mở một trang bằng nhiều tài khoản cùng lúc, mỗi profile giữ đăng nhập riêng. Đặt tên và màu cho từng profile, xem profile đang dùng tài khoản Google nào, chuyển qua lại, và chỉ hiện tab của profile đang dùng. Pair Browser chỉ hỏi Google tên và ảnh tài khoản khi profile đó đã đăng nhập Google.
-- **Grid**: xem tối đa 9 tab đang chạy cạnh nhau (⌘⇧G), hoặc một trang ở cỡ desktop, tablet, điện thoại.
+- **Lưới**: xem các tab cạnh nhau, mỗi trang 9 tab (⌘⇧G), hoặc một trang ở cỡ desktop, tablet, điện thoại.
 - **Lệnh**: gõ `>` ở thanh địa chỉ để mở trang bằng profile khác, sang environment khác, làm chậm mạng, ngắt mạng, đổi light / dark.
 - **Request** liệt kê request GraphQL và REST kèm dữ liệu gửi đi, nhận về. Bấm một nút là giả được response lỗi, rỗng hoặc chậm, hoặc copy thành cURL.
 - **Lưu trữ** xem và sửa cookie, local storage, session storage. Agent không có tool cho phần này.
@@ -56,6 +58,7 @@ Ngoài ra còn giả response GraphQL (lỗi, rỗng, chậm) mà không sửa c
 
 ## Dùng hằng ngày
 
+- **Tiếng Việt và tiếng Anh**, theo ngôn ngữ của máy. Đổi trong **Cài đặt > Chung > Ngôn ngữ**.
 - **Chặn quảng cáo** là công tắc trên thanh công cụ, chặn cả quảng cáo YouTube, bằng bộ lọc mã nguồn mở của Ghostery. Trang dev của bạn thì không đụng tới.
 - **Mật khẩu đã lưu** được mã hoá bằng keychain của máy, tự điền sau lần bấm hoặc gõ phím đầu tiên trên trang, nhập được từ file CSV của browser khác. Agent không lấy được.
 - **Trang nguy hiểm** có trong danh sách lừa đảo / mã độc công khai thì bị chặn trước khi tải.
@@ -81,8 +84,6 @@ Ngoài ra còn giả response GraphQL (lỗi, rỗng, chậm) mà không sửa c
 | Cốc Cốc | 1.791 MB | chưa đo | chưa đo | chưa đo |
 
 Cùng một nhân nên trang nặng vẫn nặng, phần chênh nằm ở những thứ quanh nó. Chrome và Brave cũng cho tab ngủ được, phần đó chưa so.
-
-App có tiếng Việt và tiếng Anh. Mặc định theo ngôn ngữ của máy, đổi trong **Cài đặt > Chung > Ngôn ngữ**.
 
 Mở nhiều tab thì có **lưới nhẹ**: trang đang dùng thì chạy, các trang còn lại là ảnh chụp và ngủ. Đo bằng bài Wikipedia, đang mở lưới:
 

@@ -66,6 +66,7 @@ const testTabs = new Map();
 const testPopups = new Map();
 const testGrants = new Map();
 const settings = store('settings', {});
+const focusOn = (wc) => process.env.PAIR_HIDDEN === 'away' || wc.focus();
 const speak = () => {
   const wanted = settings.get().lang ?? 'system';
   globalThis.pairLang = (wanted === 'system' ? process.env.PAIR_LANG ?? app.getPreferredSystemLanguages()[0] ?? 'en' : wanted).startsWith('vi') ? 'vi' : 'en';
@@ -605,11 +606,11 @@ function closeTab(id, sleeping = false) {
 }
 
 const openPanel = (name) => {
-  chrome.webContents.focus();
+  focusOn(chrome.webContents);
   chrome.webContents.send('panel', name);
 };
 const focusAddress = (text = null) => {
-  chrome.webContents.focus();
+  focusOn(chrome.webContents);
   chrome.webContents.send('focus-url', text);
 };
 
@@ -639,7 +640,7 @@ function shortcut(input) {
   else if (key === 's' && input.shift) openPanel('sketch');
   else if (key === 'n' && input.shift) commands.privateTab();
   else if (key === 'f') {
-    chrome.webContents.focus();
+    focusOn(chrome.webContents);
     chrome.webContents.send('find');
   }
   else if (key === 'w') closeTab(active);
@@ -658,7 +659,7 @@ function pick() {
   const tab = tabs.get(active);
   if (!tab || tab.wc.isDestroyed()) return;
   tab.picking = !tab.picking;
-  tab.wc.focus();
+  focusOn(tab.wc);
   tab.watch(true).then(() => tab.call('pick', tab.picking)).catch((e) => tab.addError('app', e.message));
   push();
 }
@@ -1269,7 +1270,7 @@ const commands = {
     if (!tab || blank(tab) || tab.owner) return { error: L('Open a page first.') };
     if (!tab.steps) {
       await tab.record(true);
-      tab.wc.focus();
+      focusOn(tab.wc);
       return {};
     }
     const { steps, from } = await tab.record(false);
