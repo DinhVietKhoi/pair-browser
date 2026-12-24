@@ -7,6 +7,7 @@ import { config, safePath, uploadPath } from './config.mjs';
 import { withSource } from './source.mjs';
 
 const LIB = readFileSync(new URL('./page-lib.js', import.meta.url), 'utf8');
+const AUDIT = readFileSync(new URL('./audit.js', import.meta.url), 'utf8');
 const NOISE = /ResizeObserver loop|unload is not allowed|Download the React DevTools|maskClosable/;
 const BINDINGS = ['__pairPicked', '__pairStep'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -497,7 +498,7 @@ export class Tab extends EventEmitter {
     return {};
   }
 
-  async step(s) {
+  async step(s, timeout) {
     switch (s.do) {
       case 'click': return { what: await this.click(s.target, { count: s.double ? 2 : 1, button: s.right ? 'right' : 'left' }) };
       case 'fill': return this.fill(s.target, String(s.value ?? ''));
@@ -511,6 +512,15 @@ export class Tab extends EventEmitter {
       case 'scroll': await this.call('scroll', s.target ?? null, s.value === undefined ? undefined : Number(s.value)); return {};
       case 'back': this.wc.navigationHistory.goBack(); return {};
       case 'reload': this.wc.reload(); await sleep(200); return {};
+      case 'wait': {
+        if (!s.target && s.value === undefined) throw new Error('wait needs a target, or value: the text to wait for');
+        const r = await this.waitFor({ target: s.target, text: s.value === undefined ? undefined : String(s.value), timeout });
+        if (!r.ok) throw new Error(r.error);
+        return {};
+      }
+      case 'read':
+        if (!s.target) throw new Error('read needs a target');
+        return { read: await this.call('read', s.target) };
       default: throw new Error(`unknown action ${s.do}`);
     }
   }
@@ -525,7 +535,7 @@ export class Tab extends EventEmitter {
     for (const [i, s] of steps.entries()) {
       try {
         this.answer = s.dialog ? { accept: s.dialog === 'accept', text: s.dialog_text } : null;
-        const r = await this.step(s);
+        const r = await this.step(s, timeout);
         await sleep(60);
         const st = await this.settle(timeout, { fresh: s.do === 'reload' || s.do === 'back' });
         await this.showCursor();
@@ -546,6 +556,7 @@ export class Tab extends EventEmitter {
       ok: !failed,
       ...(failed ? { failed, done: done.length } : { done: done.length }),
       ...(done.some((d) => d.note) && { notes: done.filter((d) => d.note).map((d) => `step ${d.step}: ${d.note}`) }),
+      ...(done.some((d) => d.read !== undefined) && { reads: done.filter((d) => d.read !== undefined).map((d) => ({ step: d.step, text: d.read })) }),
       url: after.url,
       added: cap(added, 40),
       removed: cap(removed, 12),
@@ -600,6 +611,26 @@ export class Tab extends EventEmitter {
     const slow = { slow: { latency: 400, downloadThroughput: 50_000, uploadThroughput: 50_000 }, fast: { latency: 150, downloadThroughput: 200_000, uploadThroughput: 90_000 } }[speed] ?? { latency: 0, downloadThroughput: -1, uploadThroughput: -1 };
     await this.cdp('Network.emulateNetworkConditions', { offline: speed === 'offline', ...slow });
     this.emit('change');
+  }
+
+  async audit({ keyboard = false } = {}) {
+    await this.call('status');
+    const found = await this.evaluate(`(window.__pairAudit = ${AUDIT.trim()}).run()`);
+    const result = found.value;
+    if (!keyboard) return result;
+    const unseen = [];
+    const missing = [];
+    let steps = 0;
+    await this.evaluate('document.activeElement?.blur()');
+    for (; steps < 60; steps++) {
+      await this.press('Tab');
+      await sleep(220);
+      const { value } = await this.evaluate('window.__pairAudit.focus()');
+      missing.push(...value.missing);
+      if (value.unseen) unseen.push(value.unseen);
+      if (value.end) break;
+    }
+    return { ...result, keyboard: { stops: steps, no_visible_focus: missing.slice(0, 15), focus_on_unseen: unseen.slice(0, 15) } };
   }
 
   async setTheme(theme) {

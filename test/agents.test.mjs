@@ -43,6 +43,7 @@ before(async () => {
   web = createServer((q, r) => {
     if (q.url === '/api/items') return r.writeHead(200, { 'content-type': 'application/json' }).end('["real"]');
     if (q.url === '/who') return r.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Who</title><p id="who">${q.headers.cookie ?? 'nobody'}</p>`);
+    if (q.url === '/audit') return r.writeHead(200, { 'content-type': 'text/html' }).end(readFileSync(new URL('./fixtures/audit.html', import.meta.url)));
     r.writeHead(200, { 'content-type': 'text/html' }).end(readFileSync(new URL('./fixtures/tools.html', import.meta.url)));
   });
   await new Promise((r) => web.listen(0, '127.0.0.1', r));
@@ -274,6 +275,40 @@ test('a missing element names the closest ones, and REST requests are found by a
   await a.call('act', { steps: [{ do: 'click', target: '#rest' }] });
   assert.match((await a.call('requests', { operation: '/api/items' })).text, /GET http[^"]*\/api\/items/);
   assert.doesNotMatch((await a.call('requests', { operation: '/api/nothing' })).text, /\/api\/items/);
+});
+
+test('act waits for something slow and reads it in the same call', async () => {
+  await a.call('open', { url: `${base}/audit` });
+  const r = (await a.call('act', { steps: [{ do: 'click', target: '#later' }, { do: 'wait', value: 'Total 42' }, { do: 'read', target: '#late' }, { do: 'read', target: 'td' }] })).json();
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(r.reads.map((x) => x.step), [3, 4]);
+  assert.match(r.reads[0].text, /Total 42/);
+  assert.equal(r.reads[1].text, '2 elements:\nOne\nTwo');
+  const late = (await a.call('act', { steps: [{ do: 'wait', value: 'never comes' }], timeout: 500 })).json();
+  assert.match(late.failed.error, /not seen after 500 ms/);
+});
+
+test('audit finds what a person would miss, in both themes, and leaves the page as it was', async () => {
+  await a.call('open', { url: `${base}/audit` });
+  const r = await a.call('audit', { themes: ['light', 'dark'], keyboard: true });
+  assert.ok(!r.error, r.text);
+  const [light, dark] = r.json().results;
+  const examples = (x) => x.low_contrast.map((c) => c.example).join('\n');
+  assert.match(examples(light), /Too pale/);
+  assert.doesNotMatch(examples(light), /Large grey|On glass|Always dark|On a picture|Off/);
+  assert.match(examples(dark), /Always dark text/);
+  assert.deepEqual([light.background, dark.background], ['#ffffff', '#141414']);
+  assert.equal(light.text_not_judged, 1);
+  assert.equal(light.no_name.length, 1);
+  assert.match(light.no_name[0], /id="icon"/);
+  assert.equal(light.cut_text.length, 1);
+  assert.ok(light.sideways_scroll.px > 100);
+  assert.equal(light.sideways_scroll.caused_by.length, 1);
+  assert.match(light.keyboard.no_visible_focus.join('\n'), /Bare/);
+  assert.doesNotMatch(light.keyboard.no_visible_focus.join('\n'), /Ringed/);
+  assert.match(light.keyboard.focus_on_unseen.join('\n'), /Hidden/);
+  assert.doesNotMatch(JSON.stringify(light.keyboard), /Fancy/);
+  assert.equal((await a.call('evaluate', { script: `localStorage.getItem('theme')` })).json().value, null);
 });
 
 test('Playwright scripts run in it with separate contexts', async () => {

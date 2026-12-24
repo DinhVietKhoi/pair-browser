@@ -133,18 +133,31 @@ const thumbs = new Map();
 function drawGrid() {
   $('grid').hidden = !state.grid;
   $('gridder').setAttribute('aria-pressed', String(!!state.grid));
+  $('gridby').hidden = !state.grid || state.profiles.length < 2;
+  for (const b of $('gridby').children) b.setAttribute('aria-pressed', String(b.dataset.by === state.gridBy));
   if (!state.grid) return thumbs.clear();
   const n = state.grid.length;
   const list = state.grid.map((id) => state.tabs.find((t) => t.id === id)).filter(Boolean);
   const sized = n > 1 && n < 5 && list.every((t) => t.size);
   $('grid').style.gridTemplateColumns = sized ? list.map((t) => `minmax(0, ${Math.max(t.size, 480)}fr)`).join(' ') : `repeat(${n <= 1 ? 1 : n === 3 ? 3 : n <= 4 ? 2 : 3}, minmax(0, 1fr))`;
-  render($('grid'), [state.active, list.map((t) => [t.id, t.title, t.label, t.errors, t.failed, t.agent, t.url, t.size])], () =>
+  const people = state.gridBy === 'profiles';
+  const mates = (t) => state.tabs.filter((x) => x.profile && x.profile === t.profile);
+  const strip = (t) => {
+    const p = state.profiles.find((x) => x.id === t.profile);
+    return h('header', { class: 'who-row' }, portrait(p), h('b', {}, p.label),
+      h('div', { class: 'mates', role: 'tablist', 'aria-label': `Tabs of ${p.label}` }, mates(t).map((x) => h('div', { class: `mate${x.id === t.id ? ' on' : ''}` },
+        h('button', { role: 'tab', 'aria-selected': String(x.id === t.id), title: x.title || x.url || 'New tab', onclick: () => cmd('activate', { id: x.id }), onauxclick: (e) => e.button === 1 && cmd('close', { id: x.id }) }, x.url && face(x), h('span', {}, x.url ? x.title || hostOf(x.url) : 'New tab')),
+        x.id === t.id && h('button', { class: 'shut', 'aria-label': `Close ${x.title || 'tab'}`, title: 'Close tab', onclick: () => cmd('close', { id: x.id }) }, '×')))),
+      h('button', { class: 'shut', 'aria-label': `New tab as ${p.label}`, title: `New tab as ${p.label}`, onclick: () => cmd('new', { profile: p.id }) }, '+'),
+      h('button', { class: 'quiet', title: 'Leave the grid and show only this tab', onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, 'Open'));
+  };
+  render($('grid'), [state.active, state.gridBy, people && [state.profiles.map((p) => [p.id, p.label, p.color, p.account?.photo]), state.tabs.map((t) => [t.id, t.title, t.url, t.profile, t.icon])], list.map((t) => [t.id, t.title, t.label, t.errors, t.failed, t.agent, t.url, t.size])], () =>
     list.map((t) => {
       const el = h('section', { class: `cell${t.id === state.active ? ' on' : ''}`, 'data-id': t.id },
-        h('header', {}, h('i', {}), h('b', { title: t.url }, t.title || 'New tab'), h('span', { class: t.size ? 'dim size' : 'dim' }, t.size ? `${t.size} px` : t.agent ? `${t.agent}, ${t.label}` : t.label), t.errors > 0 && h('span', { class: 'pill bad' }, `${t.errors} ${t.errors === 1 ? 'error' : 'errors'}`),
+        people && t.profile ? strip(t) : h('header', {}, h('i', {}), h('b', { title: t.url }, t.title || 'New tab'), h('span', { class: t.size ? 'dim size' : 'dim' }, t.size ? `${t.size} px` : t.agent ? `${t.agent}, ${t.label}` : t.label), t.errors > 0 && h('span', { class: 'pill bad' }, `${t.errors} ${t.errors === 1 ? 'error' : 'errors'}`),
           h('button', { class: 'quiet push', onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, 'Open'),
           h('button', { class: 'shut', 'aria-label': 'Remove from grid', title: 'Remove from grid', onclick: () => cmd('gridToggle', { id: t.id }) }, '×')),
-        h('div', { class: 'view' }, t.failed ? h('p', { class: 'dim' }, 'This page did not load.') : t.live ? h('img', { alt: `Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
+        h('div', { class: 'view' }, t.failed ? h('p', { class: 'dim' }, 'This page did not load.') : !t.url ? h('button', { class: 'empty', onclick: () => cmd('activate', { id: t.id }).then(() => $('url').focus()) }, `Open a page as ${t.label}`) : t.live ? h('img', { alt: `Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
       if (t.color) el.style.setProperty('--tint', t.color);
       return el;
     }));
@@ -209,6 +222,7 @@ const actions = () => {
     'Search with': state.engines.filter((e) => e.id !== state.engine).map((e) => [e.name, 'engine', { id: e.id }]),
     Tabs: [
       [state.grid ? 'Leave the grid' : 'Show side by side', 'grid', {}, key('⌘⇧G', 'Ctrl+Shift+G')],
+      state.profiles.length > 1 && ['Show profiles side by side', 'grid', { by: 'profiles' }],
       ['New private tab', 'privateTab', {}, key('⌘⇧N', 'Ctrl+Shift+N')],
       [tab?.pinned ? 'Unpin this tab' : 'Pin this tab', 'pin'],
       ['Put background tabs to sleep', 'sleepNow'],
@@ -216,6 +230,7 @@ const actions = () => {
       ['Saved tab sets', () => showSets()]
     ],
     Manage: [
+      ['Settings', () => showSettings(), null, key('⌘,', 'Ctrl+,')],
       ['Sync between computers', () => showSync()],
       ['Profiles', () => showProfiles()],
       ['Environments', () => showPlaces()],
@@ -223,7 +238,7 @@ const actions = () => {
       ['History', () => showHistory(), null, key('⌘Y', 'Ctrl+H')],
       ['Downloads', () => showDownloads(), null, key('⌘J', 'Ctrl+J')],
       state.canSignIn && ['Sign in as a test account', () => showSignIn()],
-      ['Connect Claude Code', () => $('connect').click()]
+      ['Connect a coding agent', () => showSettings('Agents')]
     ]
   };
   return Object.entries(list).flatMap(([kind, rows]) => rows.filter(Boolean).map(([title, run, args, sub]) => ({ kind, title, sub, run: typeof run === 'function' ? run : () => cmd(run, args ?? {}).then((r) => r?.error && toast(r.error)) })));
@@ -520,6 +535,157 @@ async function showDownloads() {
   const size = (n) => (n > 1_048_576 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
   show('panel', panel('Downloads', list.length ? h('div', { class: 'lines scroll' }, list.map((d) => h('div', { class: 'line' }, h('b', {}, d.name), h('span', { class: 'dim' }, `${size(d.size)}, ${d.from}`), h('span', { class: `pill ${{ completed: 'good', running: 'agent' }[d.state] ?? 'bad'}` }, { completed: 'Saved', running: 'Downloading' }[d.state] ?? 'Failed'), d.state === 'completed' && h('button', { class: 'quiet push', onclick: () => cmd('openDownload', { path: d.path }) }, 'Show in folder')))) : h('p', { class: 'dim' }, 'Files you download since opening the app show up here.')));
 }
+const ICONS = {
+  agent: 'M4 4l5 12 2-5 5-2z',
+  read: 'M3 4.5h5.5A1.5 1.5 0 0 1 10 6v10a1.5 1.5 0 0 0-1.5-1.5H3zM17 4.5h-5.5A1.5 1.5 0 0 0 10 6v10a1.5 1.5 0 0 1 1.5-1.5H17z',
+  words: 'M3 5h8M7 3v2M4.5 11c2.5-.8 4-3 4.5-6M5 7.500c.8 1.700 2.300 3 4.500 3.500M10.500 17l3-8 3 8M11.500 14.500h4',
+  pip: 'M3 5h14v10H3zM11 10.500h4V13h-4z',
+  pdf: 'M5 2.500h6.500L15 6v11.500H5zM11.500 2.500V6H15M8 11h4M8 14h4',
+  print: 'M6 7V3h8v4M6 14H3.500V7h13v7H14M6 11.500h8V17H6z',
+  camera: 'M3 6.500h3L7.500 4.500h5L14 6.500h3v9H3zM10 8.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z',
+  rec: 'M10 3.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+  pen: 'M4 16l.8-3.300L13.500 4l2.500 2.500-8.700 8.700zM12 5.500L14.500 8',
+  parts: 'M10 3l6 3.500v7L10 17l-6-3.500v-7zM4 6.500l6 3.500 6-3.500M10 10v7',
+  drop: 'M10 3s5 5.200 5 8.700a5 5 0 0 1-10 0C5 8.200 10 3 10 3z',
+  again: 'M15.500 10a5.500 5.500 0 1 1-1.800-4.100M15.500 3v3.500H12',
+  bin: 'M4 6h12M8 6V4h4v2M5.500 6l.7 10.500h7.600L14.500 6M8.500 9v5M11.500 9v5',
+  out: 'M8 4.500H4.500v11h11V12M11.500 3.500h5v5M16 4l-7 7',
+  back: 'M4 8h8a4 4 0 0 1 0 8H8M7 5L4 8l3 3',
+  moon: 'M15.500 12A6.500 6.500 0 0 1 8 4.500 6.500 6.500 0 1 0 15.500 12z',
+  clock: 'M10 3.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM10 6.500V10l2.500 1.500',
+  down: 'M10 3.500V12M6.500 9l3.500 3.500L13.500 9M4 16h12',
+  lock: 'M5 9h10v7.500H5zM7 9V6.500a3 3 0 0 1 6 0V9',
+  sync: 'M4 8.500A6 6 0 0 1 15 7M15 3.500V7h-3.500M16 11.500A6 6 0 0 1 5 13M5 16.500V13h3.500',
+  gear: 'M10 7.200a2.800 2.800 0 1 0 0 5.600 2.800 2.800 0 0 0 0-5.600zM10 2.800v2M10 15.200v2M2.800 10h2M15.200 10h2M4.900 4.900l1.400 1.400M13.700 13.700l1.400 1.400M15.100 4.900l-1.400 1.400M6.300 13.700l-1.400 1.400'
+};
+const glyph = (name) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+};
+const told = (r) => r?.error && toast(r.error);
+function showMenu() {
+  const tab = state.tabs.find((t) => t.id === state.active);
+  const web = /^https?:/.test(tab?.url ?? '') && !tab.agent;
+  const key = (mac, other) => (window.pair.mac ? mac : other);
+  const run = (name, args) => () => cmd(name, args).then(told);
+  const tool = (name) => run('tool', { name });
+  const groups = [
+    ['This page', [
+      ['read', 'Reading view', run('reader'), '', !web],
+      ['words', 'Translate', run('translate'), '', !web],
+      ['pip', 'Picture in picture', run('pip'), '', !web],
+      ['pdf', 'Save as PDF', run('pdf'), '', !web],
+      ['print', 'Print', tool('print'), '', !web],
+      ['out', 'Open in system browser', tool('outside'), '', !web],
+      ['bin', 'Clear data of this site', tool('forgetSite'), '', !web]
+    ]],
+    ['Build and test', [
+      ['camera', 'Full-page screenshot', tool('fullShot'), '', !web],
+      ['pen', 'Draw on a screenshot', () => showSketch(), key('⇧⌘S', 'Ctrl+Shift+S'), !web],
+      ['rec', state.recording === null ? 'Record steps' : 'Stop recording', run('record'), '', !web],
+      ['parts', 'React components', run('react'), '', !web],
+      ['drop', 'Pick a color', tool('color'), '', !web],
+      ['again', 'Reload without cache', tool('fresh'), '', !web],
+      ['agent', 'Coding agents', () => showSettings('Agents')]
+    ]],
+    ['Browser', [
+      ['back', 'Reopen closed tab', run('reopen'), key('⇧⌘T', 'Ctrl+Shift+T')],
+      ['moon', 'Sleep background tabs', run('sleepNow')],
+      ['clock', 'History', () => showHistory(), key('⌘Y', 'Ctrl+H')],
+      ['down', 'Downloads', () => showDownloads(), key('⌘J', 'Ctrl+J')],
+      ['lock', 'Saved passwords', () => showLogins()],
+      ['sync', 'Sync computers', () => showSync()],
+      ['gear', 'Settings', () => showSettings(), key('⌘,', 'Ctrl+,')]
+    ]]
+  ];
+  const menu = h('div', { class: 'menu', role: 'menu', 'aria-label': 'Menu', onkeydown: (e) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    const side = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step && !side) return;
+    e.preventDefault();
+    const columns = [...menu.children].map((c) => [...c.querySelectorAll('button:not(:disabled)')]).filter((c) => c.length);
+    const x = columns.findIndex((c) => c.includes(document.activeElement));
+    const y = columns[x]?.indexOf(document.activeElement) ?? 0;
+    const column = columns[(x + (side ?? 0) + columns.length) % columns.length] ?? columns[0];
+    column[side ? Math.min(y, column.length - 1) : (y + step + column.length) % column.length].focus();
+  } }, groups.map(([title, rows]) => h('div', { role: 'group', 'aria-label': title }, h('h3', {}, title), rows.map(([icon, label, act, keys, disabled]) =>
+    h('button', { role: 'menuitem', disabled, onclick: () => { hide(); act(); } }, glyph(icon), h('span', {}, label), keys && h('kbd', {}, keys))))));
+  show('panel menu', menu);
+  menu.querySelector('button:not(:disabled)')?.focus({ focusVisible: false });
+}
+
+let section = 'General';
+const sessionList = () =>
+  state.sessions.length
+    ? state.sessions.map((a) => h('div', { class: 'agentline' }, h('i', { class: 'live' }), h('b', {}, a.name), a.folder && h('span', {}, `in ${a.folder}`), h('span', { class: 'push' }, a.tabs ? `${a.tabs} ${a.tabs === 1 ? 'tab' : 'tabs'}` : 'Connected')))
+    : h('div', { class: 'agentline' }, h('i', {}), h('span', {}, 'No agent is connected. One that is set up appears here when its session starts.'));
+
+async function showSettings(open = section) {
+  section = open;
+  const [s, found] = await Promise.all([cmd('settings'), cmd('browsers')]);
+  const row = (title, about, control) => h('div', { class: 'option' }, h('div', {}, h('b', {}, title), about && h('span', { class: 'dim' }, about)), control);
+  const flip = (label, checked, act) => h('input', { type: 'checkbox', role: 'switch', class: 'switch', 'aria-label': label, checked, onchange: (e) => act(e.currentTarget.checked) });
+  const choice = (label, value, options, act) => {
+    const el = h('select', { 'aria-label': label, onchange: (e) => act(e.currentTarget.value) }, options.map(([v, text]) => h('option', { value: v, selected: String(v) === String(value) }, text)));
+    return el;
+  };
+  const set = (name) => (value) => cmd('setting', { name, value });
+  const button = (text, act) => h('button', { class: 'soft', onclick: act }, text);
+  const folder = h('span', { class: 'dim path' }, s.downloads);
+  const copy = (kind, said) => () => cmd('copyConnect', { kind }).then(() => toast(said));
+  const here = h('div', { class: 'here', id: 'here' }, sessionList());
+  const answer = h('span', { class: 'dim', role: 'status' }, s.update ? `Version ${s.update} is available` : '');
+  const pages = {
+    General: [
+      row('Appearance', 'Also tells websites which one you prefer.', choice('Appearance', s.theme, [['system', 'Same as system'], ['light', 'Light'], ['dark', 'Dark']], set('theme'))),
+      row('Search with', 'Used by the address bar and the start page.', choice('Search with', s.engine, state.engines.map((e) => [e.id, e.name]), (id) => cmd('engine', { id }))),
+      row('Default browser', s.isDefault ? 'Links from other apps open here.' : 'Open links from other apps here.', s.isDefault ? h('span', { class: 'pill good' }, 'In use') : s.canBeDefault && button('Make default', () => cmd('makeDefault').then(() => setTimeout(() => mode === 'panel settings' && showSettings(), 1500)))),
+      h('div', { class: 'option' }, h('div', {}, h('b', {}, 'Downloads folder'), folder), button('Change', () => cmd('downloadsTo').then((path) => (folder.textContent = path)))),
+      found.length > 0 && row('Bring bookmarks from', 'Copies them. The other browser is not changed.', h('div', { class: 'row' }, found.map((name) => button(name, () => cmd('importBookmarks', { name })))))
+    ],
+    Tabs: [
+      row('Reopen tabs at start', 'Continue where you left off.', flip('Reopen tabs at start', s.restore, set('restore'))),
+      row('Sleep unused tabs', 'Frees memory. A tab wakes up when you go back to it.', choice('Sleep unused tabs', s.sleep, [[5, 'After 5 minutes'], [10, 'After 10 minutes'], [30, 'After 30 minutes'], [60, 'After 1 hour'], [0, 'Never']], (v) => set('sleep')(Number(v)))),
+      row('Only show the profile in use', 'Hides tabs that belong to other profiles.', flip('Only show the profile in use', s.separate, (on) => cmd('separate', { on })))
+    ],
+    Privacy: [
+      row('Block ads and trackers', 'The page reloads when you change this.', flip('Block ads and trackers', s.ads, () => cmd('ads'))),
+      row('Offer to save passwords', 'Kept encrypted on this computer. Agents cannot read them.', flip('Offer to save passwords', s.offer, set('offer'))),
+      row('Saved passwords', null, button('Open', () => showLogins())),
+      row('Browsing history', 'Bookmarks, sign-ins and open tabs are kept.', button('Clear', () => cmd('clearHistory')))
+    ],
+    Agents: [
+      here,
+      h('div', { class: 'option ask' }, h('div', {}, h('b', {}, 'Let your agent connect itself'), h('span', { class: 'dim' }, 'Paste this message in its chat. It works with any agent that supports MCP.')), h('button', { class: 'primary', onclick: copy('message', 'Message copied. Paste it in the chat of your agent.') }, 'Copy message')),
+      h('div', { class: 'option tall' }, h('div', {}, h('b', {}, 'Or connect it by hand'), h('span', { class: 'dim' }, 'Copies a command to run once in a terminal. Other copies the settings for the MCP file of any other agent, such as ~/.cursor/mcp.json.')),
+        h('div', { class: 'picks' }, [['claude', 'Claude Code'], ['codex', 'Codex'], ['gemini', 'Gemini CLI'], ['vscode', 'VS Code'], ['json', 'Cursor'], ['json', 'Other']].map(([kind, name]) => button(name, copy(kind, kind === 'json' ? 'Settings copied. Paste them in the MCP file of your agent.' : 'Command copied. Run it in a terminal, then start a new session.'))))),
+      row('Working rules', 'Every agent gets the same rules when it connects. Copy them for an agent that ignores them.', button('Copy rules', copy('guide', 'Rules copied. Paste them in AGENTS.md or the rules file of your agent.'))),
+      row('Sites agents may open', `${s.agentHosts.join(', ')}. Change it in config.mjs, then restart.`, button('Open folder', () => cmd('openData')))
+    ],
+    About: [
+      h('div', { class: 'about' }, h('img', { src: '../../assets/mascot.svg', alt: '' }), h('div', {}, h('b', {}, `Pair Browser ${s.version}`), h('span', { class: 'dim' }, `Chromium ${s.chromium}`))),
+      h('div', { class: 'option' }, h('div', {}, h('b', {}, 'Updates'), answer), button('Check for updates', async (e) => {
+        const b = e.currentTarget;
+        b.disabled = true;
+        answer.textContent = 'Checking…';
+        const r = await cmd('checkUpdate');
+        answer.textContent = r.error ?? (r.version ? `Version ${r.version} is available` : 'You have the latest version');
+        b.disabled = false;
+        if (r.version) b.replaceWith(h('button', { class: 'primary', onclick: () => { hide(); cmd('getUpdate').then(told); } }, `Update to ${r.version}`));
+      })),
+      row('What changed', 'Notes for every version, on GitHub.', button('Open', () => cmd('releases')))
+    ]
+  };
+  const body = h('div', { class: 'options', role: 'tabpanel', 'aria-label': section }, pages[section]);
+  show('panel settings', panel('Settings', h('div', { class: 'split' },
+    h('div', { class: 'side', role: 'tablist', 'aria-label': 'Settings' }, Object.keys(pages).map((name) => h('button', { role: 'tab', 'aria-selected': String(name === section), onclick: () => showSettings(name) }, name))),
+    body)));
+}
 function drawOffer() {
   if (!state.offer) return mode === 'offer' ? show(null) : undefined;
   if (mode) return;
@@ -573,6 +739,13 @@ function drawBar(tab) {
   $('branches').hidden = !state.local.some((l) => l.locked);
   $('start').classList.toggle('used', state.bookmarks.length + state.recent.length > 0);
   $('connect').hidden = state.connected;
+  const n = state.sessions.length;
+  $('agents').hidden = !n && !state.connected;
+  $('agents').classList.toggle('live', n > 0);
+  $('agents').lastChild.textContent = n > 1 ? `${n} agents` : (state.agents[0] ?? 'No agent');
+  $('agents').title = n ? `Connected: ${state.sessions.map((a) => [a.name, a.folder].filter(Boolean).join(' in ')).join(', ')}` : 'No agent is connected';
+  $('agents').setAttribute('aria-label', $('agents').title);
+  if ($('here')) render($('here'), state.sessions, sessionList);
   $('failed').hidden = !state.failed || !!state.grid;
   $('start').hidden ||= !!state.grid;
   const p = state.profiles.find((x) => x.id === state.profile);
@@ -636,7 +809,7 @@ async function loadStored(again = false) {
 
 const agentLine = () =>
   h('div', { class: 'agentline' }, h('i', { class: state.agents.length ? 'live' : '' }), h('span', {}, state.agents.length ? `${state.agents.join(', ')} connected` : 'No agent connected'),
-    !state.agents.length && !state.connected && h('button', { class: 'quiet push', onclick: () => $('connect').click() }, 'Connect Claude Code'));
+    !state.agents.length && h('button', { class: 'quiet push', onclick: () => showSettings('Agents') }, 'Connect an agent'));
 const sentText = () => (state.agents.length ? 'Message copied. Paste it to your agent and it reads this.' : 'Everything is copied. Paste it into any agent.');
 
 const panes = {
@@ -836,7 +1009,7 @@ window.pair.onFocusUrl((text) => {
 $('profile').addEventListener('click', () => (mode === 'panel' ? hide() : showProfiles()));
 $('branches').addEventListener('click', () => cmd('allowFolders'));
 $('anyway').addEventListener('click', () => cmd('openAnyway'));
-window.pair.on('panel', (name) => ({ sketch: showSketch, history: showHistory, downloads: showDownloads, sync: showSync })[name]?.());
+window.pair.on('panel', (name) => ({ sketch: showSketch, history: showHistory, downloads: showDownloads, sync: showSync, settings: showSettings })[name]?.());
 window.pair.on('thumb', ({ id, src }) => {
   thumbs.set(id, src);
   const img = document.querySelector(`.cell[data-id="${id}"] img`);
@@ -847,8 +1020,11 @@ document.body.classList.toggle('mac', window.pair.mac);
 $('keys').textContent = window.pair.mac ? '⌘L' : 'Ctrl+L';
 $('ads').addEventListener('click', () => cmd('ads'));
 $('update').addEventListener('click', () => cmd('getUpdate').then((r) => r?.error && toast(r.error)));
-$('connect').addEventListener('click', () => cmd('copyConnect').then(() => toast('Command copied. Run it in a terminal, then start a new Claude Code session.')));
+$('more').addEventListener('click', () => (mode === 'panel menu' ? hide() : showMenu()));
+$('connect').addEventListener('click', () => showSettings('Agents'));
+$('agents').addEventListener('click', () => (mode === 'panel settings' ? hide() : showSettings('Agents')));
 document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => cmd(b.dataset.cmd)));
+$('gridby').addEventListener('click', (e) => e.target.dataset.by && e.target.dataset.by !== state.gridBy && cmd('grid', { by: e.target.dataset.by }));
 $('sizes').addEventListener('click', (e) => e.target.dataset.width !== undefined && cmd('viewport', { width: +e.target.dataset.width || null }));
 
 const submit = (e) => {

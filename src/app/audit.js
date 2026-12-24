@@ -1,0 +1,143 @@
+(() => {
+  const lib = window.__pair;
+  const pen = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
+  const known = new Map();
+  const rgba = (value) => {
+    if (!known.has(value)) {
+      pen.clearRect(0, 0, 1, 1);
+      pen.fillStyle = '#000';
+      pen.fillStyle = value;
+      pen.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = pen.getImageData(0, 0, 1, 1).data;
+      known.set(value, [r, g, b, a / 255]);
+    }
+    return known.get(value);
+  };
+  const over = (top, under) => [0, 1, 2].map((i) => top[i] * top[3] + under[i] * (1 - top[3]));
+  const light = (c) => {
+    const [r, g, b] = c.map((v) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const ratio = (a, b) => {
+    const [x, y] = [light(a), light(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  const hex = (c) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
+  const canvas = () => {
+    const root = getComputedStyle(document.documentElement);
+    const base = root.colorScheme.startsWith('dark') ? [18, 18, 18] : [255, 255, 255];
+    return rgba(root.backgroundColor)[3] ? base : over(rgba(getComputedStyle(document.body).backgroundColor), base);
+  };
+  const parentOf = (el) => el.assignedSlot ?? el.parentElement ?? el.getRootNode().host ?? null;
+  const coloursOf = (el) => {
+    const layers = [];
+    let shown = 1;
+    for (let n = el; n; n = parentOf(n)) {
+      const s = getComputedStyle(n);
+      if (s.backgroundImage !== 'none' || s.mixBlendMode !== 'normal' || s.filter !== 'none' || s.backdropFilter !== 'none') return null;
+      shown *= Number(s.opacity);
+      const c = rgba(s.backgroundColor);
+      if (c[3]) layers.push(c);
+      if (c[3] === 1) break;
+      if (s.position === 'absolute' || s.position === 'fixed') return null;
+    }
+    const back = layers.reverse().reduce((under, top) => over(top, under), canvas());
+    const text = rgba(getComputedStyle(el).color);
+    return { back, text: over([...text.slice(0, 3), text[3] * shown], back) };
+  };
+  const inView = (r) => r.width > 0 && r.height > 0;
+  const off = (el) => el.closest('[disabled], [aria-disabled="true"], [inert], [aria-hidden="true"], .ant-select-disabled');
+  const line = (el) => lib.describe(el);
+  const capped = (list, n = 12) => (list.length > n ? [...list.slice(0, n), `… ${list.length - n} more`] : list);
+
+  const ground = () => {
+    const seen = new Map();
+    for (const x of [0.1, 0.3, 0.5, 0.7, 0.9]) for (const y of [0.1, 0.3, 0.5, 0.7, 0.9]) {
+      const el = document.elementFromPoint(innerWidth * x, innerHeight * y);
+      const c = el && coloursOf(el);
+      if (c) seen.set(hex(c.back), (seen.get(hex(c.back)) ?? 0) + 1);
+    }
+    return [...seen].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'unknown';
+  };
+  const run = () => {
+    const all = [...document.querySelectorAll('body *')].filter((e) => !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName) && !e.closest('svg') && !e.id.startsWith('__pair') && lib.visible(e));
+    const pale = new Map();
+    let unsure = 0;
+    const cut = [];
+    for (const el of all) {
+      const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim();
+      if (!text) continue;
+      const s = getComputedStyle(el);
+      if (s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1 && !el.closest('[title]:not([title=""]), [aria-label]')) cut.push(`${line(el)} shows ${el.clientWidth} of ${el.scrollWidth} px`);
+      if (off(el)) continue;
+      const c = coloursOf(el);
+      if (!c) {
+        unsure++;
+        continue;
+      }
+      const size = parseFloat(s.fontSize);
+      const need = size >= 24 || (size >= 18.66 && Number(s.fontWeight) >= 700) ? 3 : 4.5;
+      const got = ratio(c.text, c.back);
+      if (got >= need - 0.005) continue;
+      const key = `${hex(c.text)} on ${hex(c.back)}`;
+      const seen = pale.get(key) ?? { ratio: Math.floor(got * 100) / 100, needs: need, colours: key, count: 0, example: line(el) };
+      seen.count++;
+      pale.set(key, seen);
+    }
+    const controls = all.filter((e) => e.matches('a[href], button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="switch"], [role="checkbox"], [role="menuitem"], [role="combobox"]') && !off(e));
+    const root = document.documentElement;
+    const wide = root.scrollWidth - root.clientWidth;
+    const held = (el) => {
+      for (let n = parentOf(el); n && n !== document.body; n = parentOf(n)) if (getComputedStyle(n).overflowX !== 'visible') return true;
+      return false;
+    };
+    const past = wide > 1 ? all.filter((e) => e.getBoundingClientRect().right > root.clientWidth + 1 && !held(e)) : [];
+    return {
+      low_contrast: capped([...pale.values()].sort((a, b) => a.ratio - b.ratio)),
+      no_name: capped(controls.filter((e) => !lib.nameOf(e) && !controls.some((c) => c !== e && e.contains(c))).map((e) => e.outerHTML.split('>')[0].slice(0, 160) + '>')),
+      cut_text: capped(cut),
+      ...(wide > 1 && { sideways_scroll: { px: wide, caused_by: capped(past.filter((e) => ![...e.children].some((c) => past.includes(c))).map(line), 5) } }),
+      background: ground(),
+      ...(unsure && { text_not_judged: unsure })
+    };
+  };
+
+  const native = (el) => el.matches('input[type=checkbox], input[type=radio], input[type=file], input[type=range]');
+  const looks = (el) => {
+    const parts = [];
+    const beside = native(el) && el.parentElement ? [...el.parentElement.children].filter((c) => c !== el) : [];
+    const up = [];
+    for (let n = el; n && n !== document.body && up.length < 4; n = parentOf(n)) up.push(n);
+    for (const [i, n] of [...up, ...beside].entries()) {
+      const s = getComputedStyle(n);
+      const ring = s.outlineStyle === 'none' || !parseFloat(s.outlineWidth) || !rgba(s.outlineColor)[3] ? '' : `${s.outlineWidth} ${s.outlineColor}`;
+      parts.push([ring, s.boxShadow, s.borderColor, s.backgroundColor, s.textDecorationLine, s.opacity, i ? '' : s.color].join('|'));
+    }
+    return parts.join('\n');
+  };
+  const shown = (el) => {
+    let o = 1;
+    for (let n = native(el) && el.parentElement ? el.parentElement : el; n; n = parentOf(n)) o *= Number(getComputedStyle(n).opacity);
+    return o > 0.1 && inView(el.getBoundingClientRect());
+  };
+  let last = null;
+  const deep = () => {
+    let e = document.activeElement;
+    while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement;
+    return e === document.body || e === document.documentElement ? null : e;
+  };
+  const order = [];
+  const focus = () => {
+    const missing = [];
+    if (last?.el.isConnected && !last.el.contains(deep()) && last.look === looks(last.el)) missing.push(last.name);
+    const el = deep();
+    if (!el || order.includes(el)) {
+      last = null;
+      return { end: !!el || order.length > 0, missing };
+    }
+    order.push(el);
+    last = { el, look: looks(el), name: line(el) };
+    return { missing, ...(!shown(el) && el.tagName !== 'IFRAME' && { unseen: last.name }) };
+  };
+  return { run, focus };
+})()

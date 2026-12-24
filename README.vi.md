@@ -104,9 +104,17 @@ Bản cài chưa ký với Apple và Microsoft nên lần đầu mở sẽ bị 
 - **macOS hỏi quyền đọc Desktop hay Documents**: chỉ hỏi sau khi bạn bấm **Show branch names** hoặc mở kết quả test, vì project nằm trong thư mục đó. Cập nhật xong sẽ hỏi lại vì app chưa ký.
 - **Linux AppImage**: `chmod +x` file đó rồi mở.
 
-Mở app, bấm **Connect Claude Code** ở màn mở đầu rồi chạy lệnh vừa copy trong terminal. Sau lần mở đầu tiên đó, app chưa mở thì agent tự mở.
-
 Chạy từ mã nguồn (Node 22 trở lên): `npm install` rồi `npm start`.
+
+## Kết nối agent
+
+Mở **Settings > Agents** (⌘,), bấm **Copy message** rồi dán vào chat của agent, nó tự kết nối. Muốn tự làm thì cũng ở trang đó có sẵn lệnh cho Claude Code, Codex, Gemini CLI, VS Code, và cấu hình cho Cursor hay agent khác chạy được MCP server trên máy.
+
+Chỉ làm một lần. Từ đó:
+
+- Agent vừa mở phiên là hiện trên thanh công cụ, kèm thư mục nó đang làm.
+- App đang tắt thì agent tự mở ở lần gọi đầu tiên.
+- Agent nào cũng nhận cùng một bộ quy tắc làm việc qua MCP, bạn không phải tự viết. Agent nào bỏ qua thì bấm **Copy rules** rồi dán vào `AGENTS.md` hoặc file rule của nó.
 
 ## Cách dùng
 
@@ -120,7 +128,7 @@ Phím tắt, danh sách tool, bảo mật và cách tìm số dòng: xem [README
 
 Thêm `--isolated` vào lệnh MCP thì mỗi phiên agent có một browser ẩn riêng, cookie trống, xong phiên là xoá. Nhiều agent test cùng lúc được. Thêm `--show` nếu muốn nhìn. `config.mjs` vẫn áp dụng, còn profile đã lưu và phiên đăng nhập thì không.
 
-Agent bấm, gõ, kéo thả, upload file, trả lời hộp confirm, giả response GraphQL / REST, bóp mạng và CPU, chạy JavaScript trong tab của nó và đo tốc độ tải trang. File upload phải nằm trong thư mục temp, `shotsDir` hoặc `fileRoots`.
+Agent bấm, gõ, kéo thả, upload file, trả lời hộp confirm, giả response GraphQL / REST, soát độ tương phản, tên nút, chữ bị cắt và focus (`audit`), bóp mạng và CPU, chạy JavaScript trong tab của nó và đo tốc độ tải trang. File upload phải nằm trong thư mục temp, `shotsDir` hoặc `fileRoots`.
 
 Script Playwright cũng chạy được, file nằm trong thư mục dữ liệu của app sau lần mở đầu tiên:
 

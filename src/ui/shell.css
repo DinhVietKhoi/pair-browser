@@ -279,3 +279,56 @@ input.switch { appearance: none; flex: none; position: relative; width: 34px; he
 input.switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--panel); transition: translate .15s; }
 input.switch:checked { background: var(--agent); }
 input.switch:checked::after { translate: 14px; }
+#drop.menu { left: auto; right: 10px; translate: none; width: min(780px, 100% - 20px); max-height: none; padding: 10px; }
+.menu > .menu, #drop .menu { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 10px; }
+.menu h3 { padding: 4px 10px 6px; font-size: 12px; font-weight: 600; color: var(--soft); }
+.menu button { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; text-align: left; }
+.menu button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu button:hover:not(:disabled), .menu button:focus-visible { background: var(--raised); }
+.menu button:disabled { opacity: .45; cursor: default; }
+.menu svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--agent); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.menu kbd { flex: none; font: 11.5px/1 system-ui, sans-serif; color: var(--soft); }
+#drop.settings { max-height: 500px; }
+.split { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 18px; min-height: 330px; align-items: start; }
+.side { display: grid; gap: 2px; }
+.side button { height: 34px; padding: 0 12px; text-align: left; color: var(--soft); }
+.side button:hover { background: var(--raised); color: var(--ink); }
+.side button[aria-selected=true] { background: var(--raised); color: var(--ink); font-weight: 600; }
+.option { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 58px; padding: 8px 2px; }
+.option + .option { border-top: 1px solid var(--line); }
+.option > div:first-child { display: grid; min-width: 0; }
+.option b { font-weight: 600; }
+.option > .row { flex-wrap: wrap; justify-content: flex-end; }
+.option select { height: 32px; padding: 0 8px; background: var(--raised); border: 1px solid var(--line); border-radius: 9px; }
+.soft { flex: none; height: 32px; padding: 0 13px; background: var(--raised); border: 1px solid var(--line); border-radius: 9px; white-space: nowrap; }
+.soft:hover:not(:disabled) { border-color: var(--agent); }
+.about { display: flex; align-items: center; gap: 14px; padding: 6px 2px 16px; }
+.about img { width: 56px; height: 56px; }
+.about > div { display: grid; }
+.about b { font-size: 17px; }
+#gridby button { padding: 4px 11px; }
+.who-row .who-is { width: 22px; height: 22px; font-size: 11px; }
+.cell .who-row > b { flex: none; max-width: 110px; }
+.mates { flex: 1; min-width: 0; display: flex; gap: 3px; overflow-x: auto; scrollbar-width: none; }
+.mate { display: flex; align-items: center; flex: 0 1 150px; min-width: 44px; height: 26px; border-radius: 8px; color: var(--soft); }
+.mate button:first-child { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 100%; padding: 0 7px; }
+.mate span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mate .fav, .mate .letter { flex: none; width: 14px; height: 14px; font-size: 9px; }
+.mate:hover { background: var(--raised); }
+.mate.on { background: var(--raised); color: var(--ink); }
+.mate .shut { flex: none; width: 20px; height: 20px; font-size: 13px; margin-right: 3px; }
+.empty { padding: 10px 18px; border: 1px dashed var(--line); border-radius: 11px; color: var(--soft); }
+.empty:hover { border-color: var(--agent); color: var(--ink); }
+#agents { display: flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 9px; color: var(--soft); white-space: nowrap; }
+#agents[hidden] { display: none; }
+#agents:hover { background: var(--panel); color: var(--ink); }
+#agents i { width: 8px; height: 8px; flex: none; border-radius: 50%; border: 1.5px solid var(--soft); }
+#agents.live { color: var(--ink); }
+#agents.live i { border: 0; background: var(--good); }
+@media (max-width: 1240px) { #agents span { display: none; } }
+.here { padding: 6px 2px 10px; border-bottom: 1px solid var(--line); }
+.here .agentline b { color: var(--ink); }
+.here .agentline .push { margin-left: auto; }
+.option.tall { flex-direction: column; align-items: stretch; }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; }
+

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createEndpoint, HOME, LAUNCH } from '../shared-paths.mjs';
 import { createAdblock } from './adblock.mjs';
 import { startBridge } from './bridge.mjs';
-import { config, DOWNLOADS, ISOLATED, SHOTS } from './config.mjs';
+import { config, DOWNLOADS, ISOLATED, SHOTS, useDownloads } from './config.mjs';
 import { addBookmarks, clearHistory, contextMenu, handleDownloads, isBookmarked, lastSession, alreadyMayUse, dropBookmark, dropSet, listSets, saveSet, forget, keepIcon, listBookmarks, listDownloads, listHistory, mayUse, recent, store, suggest, toggleBookmark, visited } from './daily.mjs';
 import { compare } from './compare.mjs';
 import { calc, cleanUrl, ENGINES, searchUrl, siteSearch } from './find.mjs';
@@ -14,9 +14,10 @@ import { createSync } from './sync.mjs';
 import { createGuard } from './guard.mjs';
 import { accountOf, refreshAccount, watchAccount } from './accounts.mjs';
 import { allProfiles, COLORS, dropEnvironment, dropProfile, environments, profileOf, saveEnvironment, saveProfile, startProfile, startWith } from './profiles.mjs';
+import { setups } from '../agents.mjs';
 import { createVault } from './vault.mjs';
 import { createPolicy, withoutSecrets } from './policy.mjs';
-import { toolsMenu } from './tools.mjs';
+import { browsersHere, importBookmarks, pageTools } from './tools.mjs';
 import { allowFolders, devServer, localServers, readsFolders, stopWorker } from './source.mjs';
 import { hasReact, openReact } from './react.mjs';
 import { createUpdater } from './update.mjs';
@@ -58,7 +59,8 @@ let seq = 0;
 const ads = createAdblock({ isExempt: agentMayOpen });
 const asleep = new Map();
 const closed = [];
-const SLEEP_AFTER = ISOLATED ? Infinity : (config.sleepAfterMinutes ?? 10) * 60_000;
+const sleepMinutes = () => settings.get().sleep ?? config.sleepAfterMinutes ?? 10;
+const sleepAfter = () => (ISOLATED || !sleepMinutes() ? Infinity : sleepMinutes() * 60_000);
 const testTabs = new Map();
 const testPopups = new Map();
 const testGrants = new Map();
@@ -68,6 +70,7 @@ const sync = createSync({ onChange: () => push() });
 const updater = createUpdater(() => push());
 let full = null;
 let grid = null;
+let gridBy = 'tabs';
 let cells = {};
 let shift = 0;
 let offer = null;
@@ -79,6 +82,7 @@ const vault = createVault({
   onOffer: (id, info) => {
     const tab = [...tabs.values()].find((t) => t.wc.id === id);
     if (!tab) return;
+    if (settings.get().offer === false) return vault.answer(id, 'later');
     offer = { ...info, tab: tab.id, wc: id };
     push();
   }
@@ -88,7 +92,7 @@ let pickSeq = Math.max(0, ...picks.map((p) => p.id));
 let timer = null;
 let progress = null;
 let local = [];
-let connect = '';
+let connect = {};
 
 function prepare(partition, own) {
   if (prepared.has(partition)) return;
@@ -156,14 +160,14 @@ const UNSAVED = `(() => {
 })()`;
 const isDev = (tab) => !!tab.owner || !!tab.steps || !!tab.picking || hasReact(tab) || !!servers.get(tab.id) || agentMayOpen(tab.wc.getURL());
 
-async function sleepIdle(limit = SLEEP_AFTER) {
+async function sleepIdle(limit = sleepAfter()) {
   const mustStay = (t) => t.closed || !tabs.has(t.id) || t.inflight.size || t.owner || t.floating || t.id === active || grid?.includes(t.id) || t.speed || t.steps || hasReact(t) || t.busy || t.picking || blank(t) || t.wc.isLoading() || t.wc.isCurrentlyAudible() || t.wc.isDevToolsOpened() || t.mocks.length || t.viewport || Date.now() - t.seen < limit;
   for (const t of [...tabs.values()]) {
     if (mustStay(t)) continue;
     const page = await Promise.race([t.wc.executeJavaScript(UNSAVED).catch(() => null), new Promise((r) => setTimeout(r, 2000, null))]);
     if (page?.keep) t.busy = true;
     if (!page || mustStay(t)) continue;
-    asleep.set(t.id, { id: t.id, title: t.wc.getTitle(), url: t.wc.getURL(), partition: t.partition, label: t.label, isPrivate: t.private, temporary: t.temporary, pos: t.pos, pinned: t.pinned, icon: t.icon, kept: page.kept, entries: t.wc.navigationHistory.getAllEntries(), index: t.wc.navigationHistory.getActiveIndex() });
+    asleep.set(t.id, { id: t.id, title: t.wc.getTitle(), url: t.wc.getURL(), partition: t.partition, label: t.label, isPrivate: t.private, temporary: t.temporary, pos: t.pos, pinned: t.pinned, icon: t.icon, seen: t.seen, kept: page.kept, entries: t.wc.navigationHistory.getAllEntries(), index: t.wc.navigationHistory.getActiveIndex() });
     closeTab(t.id, true);
   }
 }
@@ -330,9 +334,11 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
     }
     if (!owner && disposition === 'new-window' && /^(https?:|about:blank)/.test(url)) return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } } };
     if (/^https?:/.test(url) && (!owner || agentMayOpen(url))) {
-      const next = newTab({ partition, label, owner, isPrivate, temporary, background: disposition === 'background-tab' });
+      const beside = !owner && gridBy === 'tabs' && grid?.length < 9 && grid.includes(tab.id) ? grid : null;
+      const next = newTab({ partition, label, owner, isPrivate, temporary, background: !!beside || disposition === 'background-tab' });
       Object.assign(next, { openedBy: tab.id, agentName: tab.agentName, watched: owner ? () => next.id === active && win.isVisible() : undefined });
       next.open(url).catch(() => {});
+      if (beside) setGrid(beside.flatMap((id) => (id === tab.id ? [id, next.id] : [id])));
     }
     return { action: 'deny' };
   });
@@ -426,7 +432,7 @@ function activate(id) {
   const tab = tabs.get(id);
   if (!tab) return;
   active = id;
-  if (grid && !grid.includes(id)) setGrid(null);
+  if (grid && !grid.includes(id)) swapIn(tab);
   if (!grid) win.contentView.addChildView(tab.view);
   arrange();
   push();
@@ -443,13 +449,40 @@ const arrange = () => {
   reveal();
 };
 
-function setGrid(ids) {
+const samePerson = (a, b) => !a.owner && !b.owner && !a.temporary && !b.temporary && a.partition === b.partition;
+const anyTab = (id) => tabs.get(id) ?? asleep.get(id);
+const latest = (list) => list.reduce((best, t) => (!best || (t.seen ?? 0) > (best.seen ?? 0) ? t : best), null);
+
+function swapIn(tab) {
+  if (gridBy !== 'profiles' || tab.owner || tab.temporary) return setGrid(null);
+  const old = grid.find((id) => anyTab(id) && samePerson(anyTab(id), tab));
+  if (old) cells[tab.id] = cells[old];
+  if (!old && grid.length >= 9) return setGrid(null);
+  setGrid(old ? grid.map((id) => (id === old ? tab.id : id)) : [...grid, tab.id]);
+}
+
+function profileGrid() {
+  const list = ordered().filter((t) => !t.owner && !t.temporary);
+  const rows = allProfiles().map((p) => ({ p, mine: list.filter((t) => t.partition === p.partition) }));
+  const few = rows.filter((r) => r.mine.length).length < 2;
+  const ids = rows.filter((r) => r.mine.length || few).slice(0, 9).map(({ p, mine }) => {
+    if (mine.length) return (mine.find((t) => t.id === active) ?? latest(mine)).id;
+    const tab = newTab({ partition: p.partition, label: p.label, isPrivate: p.isPrivate, background: true });
+    tab.filler = true;
+    return tab.id;
+  });
+  setGrid(ids, 'profiles');
+}
+
+function setGrid(ids, by = gridBy) {
   const list = ids?.filter((id) => tabs.has(id) || asleep.has(id)).slice(0, 9);
   const was = grid;
   grid = list?.length ? list : null;
+  gridBy = grid ? by : 'tabs';
   for (const id of grid ?? []) if (asleep.has(id)) wake(id, true);
   if (grid && !grid.includes(active)) active = grid[0];
-  if (!was !== !grid) arrange();
+  if (was && !grid) for (const t of [...tabs.values()]) if (t.filler && blank(t) && t.id !== active) closeTab(t.id, true);
+  arrange();
   clearInterval(thumbs);
   if (grid) thumbs = setInterval(sendThumbs, ISOLATED ? 500 : 1200);
   push();
@@ -492,7 +525,7 @@ const copyOf = (tab, extra = {}) => {
 
 const reveal = () => {
   for (const t of tabs.values()) {
-    const front = grid ? grid.includes(t.id) && !isWatched(t) : t.id === active;
+    const front = grid ? grid.includes(t.id) && !!cells[t.id] && !isWatched(t) : t.id === active;
     const always = isWatched(t);
     t.view.setVisible(!blank(t) && !t.failed && (front || always));
     if (always && !front) win.contentView.addChildView(t.view, 0);
@@ -509,7 +542,14 @@ function closeTab(id, sleeping = false) {
   if (!sleeping && !tab.owner && !tab.private && !blank(tab)) closed.push({ url: tab.wc.getURL(), partition: tab.partition, label: tab.label });
   if (full === tab) full = null;
   if (offer?.tab === id) offer = null;
-  if (grid?.includes(id)) setGrid(grid.filter((x) => x !== id));
+  if (grid?.includes(id)) {
+    const next = gridBy === 'profiles' && !sleeping ? latest(ordered().filter((t) => t.id !== id && samePerson(t, tab))) : null;
+    if (next) {
+      cells[next.id] = cells[id];
+      if (active === id) active = next.id;
+    }
+    setGrid(grid.flatMap((x) => (x === id ? (next ? [next.id] : []) : [x])));
+  }
   tabs.delete(id);
   servers.delete(id);
   win.contentView.removeChildView(tab.view);
@@ -554,6 +594,7 @@ function shortcut(input) {
   else if (key === 'p' && input.shift) focusAddress('>');
   else if (key === (MAC ? 'y' : 'h') || (key === 'h' && input.shift)) openPanel('history');
   else if (key === 'j') openPanel('downloads');
+  else if (key === ',') openPanel('settings');
   else if (key === 's' && input.shift) openPanel('sketch');
   else if (key === 'n' && input.shift) commands.privateTab();
   else if (key === 'f') {
@@ -629,6 +670,7 @@ function push() {
         canForward: !!tab && tab.wc.navigationHistory.canGoForward(),
         failed: tab?.failed ?? null,
         grid,
+        gridBy,
         offer: offer?.tab === active ? { user: offer.user, host: offer.host, update: offer.update } : null,
         speed: tab?.speed ?? null,
         floating: !!tab?.floating,
@@ -636,18 +678,20 @@ function push() {
         canSignIn: !!config.login,
         connected: !!settings.get().connected,
         update: updater.state(),
-        agents: [...new Set(live.values())],
+        agents: [...new Set([...live.values()].map((a) => a.name))],
+        sessions: [...live].map(([id, a]) => ({ id, ...a, tabs: [...tabs.values()].filter((t) => t.owner === id).length })),
         engine: engine(),
         engines: Object.entries(ENGINES).map(([id, [name]]) => ({ id, name })),
         starred: !!tab && isBookmarked(tab.wc.getURL()),
         bookmarks: listBookmarks().slice(-12),
         recent: recent(),
         separate: separate(),
-        tabs: visible().map((t) => asleep.has(t.id) ? { id: t.id, title: t.title, url: t.url, label: labelOf(t), pinned: !!t.pinned, icon: t.icon, color: colorOf(t), asleep: true } : ({
+        tabs: visible().map((t) => asleep.has(t.id) ? { id: t.id, title: t.title, url: t.url, label: labelOf(t), profile: t.temporary ? null : profileOf(t.partition)?.id, pinned: !!t.pinned, icon: t.icon, color: colorOf(t), asleep: true } : ({
           id: t.id,
           title: t.wc.getTitle(),
           url: t.failed?.url ?? t.wc.getURL().replace(/^about:blank$/, ''),
           label: labelOf(t),
+          profile: t.owner || t.temporary ? null : profileOf(t.partition)?.id,
           pinned: !!t.pinned,
           color: colorOf(t),
           group: t.owner,
@@ -863,13 +907,19 @@ const commands = {
     dropEnvironment(url);
     push();
   },
-  grid: ({ ids } = {}) => {
-    if (ids) return setGrid(ids);
-    if (grid) return setGrid(null);
-    const live = ordered().filter((t) => !asleep.has(t.id) && !blank(t));
-    setGrid(live.sort((x, y) => (y.id === active) - (x.id === active) || !!y.owner - !!x.owner || (y.seen ?? 0) - (x.seen ?? 0)).slice(0, 6).map((t) => t.id));
+  grid: ({ ids, by } = {}) => {
+    if (ids) return setGrid(ids, 'tabs');
+    if (grid && !by) return setGrid(null);
+    if (by) settings.set({ ...settings.get(), gridBy: by === 'profiles' ? 'profiles' : 'tabs' });
+    if (settings.get().gridBy === 'profiles' && allProfiles().length > 1) return profileGrid();
+    const all = visible().filter((t) => asleep.has(t.id) || !blank(t));
+    const chosen = new Set([...all].sort((x, y) => (y.id === active) - (x.id === active) || !!y.owner - !!x.owner || (y.seen ?? 0) - (x.seen ?? 0)).slice(0, 9));
+    const list = all.filter((t) => chosen.has(t));
+    if (!list.length) return notify('Open a page first');
+    if (list.length < all.length) notify(`Showing ${list.length} of ${all.length} tabs`);
+    setGrid(list.map((t) => t.id), 'tabs');
   },
-  gridToggle: ({ id }) => setGrid(grid ? (grid.includes(id) ? grid.filter((x) => x !== id) : [...grid, id]) : [...new Set([active, id])]),
+  gridToggle: ({ id }) => grid && gridBy === 'profiles' && !grid.includes(id) ? activate(id) : setGrid(grid ? (grid.includes(id) ? grid.filter((x) => x !== id) : [...grid, id]) : [...new Set([active, id])]),
   sizes: () => {
     const tab = tabs.get(active);
     if (!tab || blank(tab) || tab.owner) return;
@@ -878,7 +928,7 @@ const commands = {
       t.viewport = v;
       return t.id;
     });
-    setGrid(made);
+    setGrid(made, 'tabs');
   },
   speed: ({ speed }) => tabs.get(active)?.setSpeed(speed).then(push),
   curl: async ({ seq: at }) => {
@@ -1008,7 +1058,48 @@ const commands = {
     if (text) wc.findInPage(text, { findNext: !next, forward: !back });
     else wc.stopFindInPage('keepSelection');
   },
-  menu: () => toolsMenu({ win, tab: tabs.get(active), addBookmarks, notify, sleepNow: () => sleepIdle(0), clearHistory: () => clearHistory(win), reopen, makeDefault, pip: () => commands.pip(), sketch: () => openPanel('sketch'), sync: () => openPanel('sync'), pdf: () => commands.pdf(), checkUpdate: () => commands.checkUpdate(), ...Object.fromEntries(['reader', 'translate', 'record', 'react'].map((name) => [name, async () => { const r = await commands[name](); if (r?.error) notify(r.error); }])) }),
+  tool: async ({ name }) => {
+    const tab = tabs.get(active);
+    if (!Object.hasOwn(pageTools, name)) return;
+    if (!tab || tab.owner || !/^https?:/.test(tab.wc.getURL())) return { error: 'Open a page first.' };
+    return Promise.resolve(pageTools[name](tab, { win, notify })).then(() => ({}), (e) => ({ error: e.message }));
+  },
+  reopen: () => reopen(),
+  clearHistory: () => clearHistory(win),
+  browsers: () => browsersHere(),
+  importBookmarks: ({ name }) => importBookmarks(name, addBookmarks).then(notify),
+  settings: async () => ({
+    theme: nativeTheme.themeSource,
+    engine: engine(),
+    restore: settings.get().restore !== false,
+    separate: separate(),
+    sleep: sleepMinutes(),
+    ads: ads.on,
+    offer: settings.get().offer !== false,
+    downloads: DOWNLOADS,
+    isDefault: app.isDefaultProtocolClient('https'),
+    canBeDefault: app.isPackaged,
+    agentHosts: config.agentHosts.filter((x) => typeof x === 'string'),
+    version: app.getVersion(),
+    chromium: process.versions.chrome,
+    update: updater.state()?.version ?? null
+  }),
+  setting: async ({ name, value }) => {
+    const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], sleep: [0, 5, 10, 30, 60] };
+    if (!allowed[name]?.includes(value)) return;
+    settings.set({ ...settings.get(), [name]: value });
+    if (name === 'theme') nativeTheme.themeSource = value;
+    push();
+  },
+  downloadsTo: async () => {
+    const { filePaths } = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], defaultPath: DOWNLOADS });
+    if (!filePaths[0]) return DOWNLOADS;
+    settings.set({ ...settings.get(), downloads: filePaths[0] });
+    return useDownloads(filePaths[0]);
+  },
+  makeDefault: () => makeDefault(),
+  openData: () => shell.openPath(HOME),
+  releases: () => shell.openExternal('https://github.com/DinhVietKhoi/pair-browser/releases'),
   pip: async () => {
     const tab = tabs.get(active);
     if (!tab || blank(tab)) return;
@@ -1161,12 +1252,12 @@ const commands = {
   async checkUpdate() {
     try {
       const next = await updater.check();
-      notify(next ? `Version ${next.version} is available. Press Update in the toolbar.` : `Version ${app.getVersion()} is the latest`);
+      return { version: next?.version ?? null };
     } catch (e) {
-      notify(`Could not check for updates: ${e.message}`);
+      return { error: `Could not check for updates: ${e.message}` };
     }
   },
-  copyConnect: () => clipboard.writeText(connect),
+  copyConnect: ({ kind = 'message' } = {}) => Object.hasOwn(connect, kind) && clipboard.writeText(connect[kind]),
   showShot: ({ id }) => {
     const p = picks.find((x) => x.id === id);
     if (p?.shot) shell.showItemInFolder(p.shot);
@@ -1229,8 +1320,7 @@ function installMcp() {
   const script = app.isPackaged ? join(HOME, 'mcp.mjs') : join(ROOT, 'src', 'mcp', 'server.mjs');
   if (app.isPackaged) for (const name of ['mcp.mjs', 'playwright.mjs']) copyFileSync(join(ROOT, 'dist', name), join(HOME, name));
   writeFileSync(LAUNCH, JSON.stringify({ command, args: app.isPackaged ? [] : [ROOT] }));
-  const quote = (s) => (process.platform === 'win32' ? `"${s}"` : `'${s.replaceAll("'", "'\\''")}'`);
-  return `claude mcp add pair-browser -s user -e ELECTRON_RUN_AS_NODE=1 -- ${quote(command)} ${quote(script)}`;
+  return setups(command, script, process.platform === 'win32');
 }
 
 function signIn(tab, partition, account, base, path) {
@@ -1251,10 +1341,10 @@ function signIn(tab, partition, account, base, path) {
 }
 
 const tools = {
-  hello(client, { name }) {
+  hello(client, { name, folder }) {
     if (!settings.get().connected) settings.set({ ...settings.get(), connected: true });
-    client.name = /claude/i.test(name) ? 'Claude' : String(name).slice(0, 24);
-    live.set(client.id, client.name);
+    client.name = [[/claude/i, 'Claude'], [/codex/i, 'Codex'], [/gemini/i, 'Gemini'], [/cursor/i, 'Cursor'], [/visual studio code|vscode/i, 'VS Code']].find(([re]) => re.test(name))?.[1] ?? String(name).slice(0, 24);
+    live.set(client.id, { name: client.name, folder: String(folder ?? '').slice(0, 60) });
     push();
     return {};
   },
@@ -1378,6 +1468,37 @@ const tools = {
     const of = (name) => metrics.find((m) => m.name === name)?.value;
     return { tab: t.id, ...value, js_heap_mb: Math.round(of('JSHeapUsedSize') / 1e5) / 10, dom_nodes: of('Nodes'), listeners: of('JSEventListeners') };
   },
+  async audit(client, { tab, themes, widths, keyboard }) {
+    const t = writable(client, tab);
+    if (blank(t) || t.failed) throw new Error('no page is loaded in this tab, open a page first');
+    check(t.wc.getURL());
+    const size = t.viewport;
+    const key = JSON.stringify(config.themeKey ?? 'theme');
+    const kept = themes && (await t.evaluate(`localStorage.getItem(${key})`)).value;
+    const results = [];
+    try {
+      for (const theme of themes ?? [null]) {
+        if (theme) await t.setTheme(theme);
+        for (const width of widths ?? [null]) {
+          if (width) {
+            await t.setViewport({ width, height: 900 });
+            await t.settle(5000);
+          }
+          results.push({ ...(theme && { theme }), ...(width && { width }), ...(await t.audit({ keyboard: keyboard && width === (widths ?? [null])[0] })) });
+        }
+      }
+    } finally {
+      if (widths) await t.setViewport(size);
+      if (themes) {
+        await t.evaluate(kept === null ? `localStorage.removeItem(${key})` : `localStorage.setItem(${key}, ${JSON.stringify(kept)})`);
+        t.wc.reload();
+        await sleep(200);
+        await t.settle(undefined, { fresh: true });
+      }
+    }
+    const same = themes?.length > 1 && new Set(results.map((r) => r.background)).size === 1;
+    return { url: t.wc.getURL(), results, ...(same && { note: 'the page background is the same in both themes: the theme may not have switched, check themeKey in config.mjs' }) };
+  },
   compare: (_client, { before, after }) => compare(before, after),
   async tabs(client) {
     await refreshServers();
@@ -1419,6 +1540,8 @@ process.on('uncaughtException', (e) => {
 
 app.whenReady().then(() => {
   mkdirSync(HOME, { recursive: true });
+  nativeTheme.themeSource = settings.get().theme ?? 'system';
+  if (settings.get().downloads && existsSync(settings.get().downloads)) useDownloads(settings.get().downloads);
   connect = installMcp();
   const hidden = process.env.PAIR_HIDDEN === '1';
   win = new BaseWindow({ width: 1680, height: 1000, minWidth: 900, minHeight: 600, title: 'Pair Browser', icon: join(ROOT, 'assets', 'icon.png'), show: !hidden, ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } } : { titleBarStyle: 'hidden', titleBarOverlay: true, autoHideMenuBar: true }) });
@@ -1475,7 +1598,8 @@ app.whenReady().then(() => {
     sync.start();
     guard.start();
   }
-  if (!hidden || lastSession.get().tabs.length) restoreSession();
+  if (settings.get().restore === false) startTab();
+  else if (!hidden || lastSession.get().tabs.length) restoreSession();
   setInterval(() => sleepIdle().catch(() => {}), 60_000);
   startBridge(createEndpoint(), tools, (client) => {
     live.delete(client.id);

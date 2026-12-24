@@ -105,14 +105,22 @@ The builds are not signed by Apple or Microsoft, so the first start is blocked. 
 - **Windows, SmartScreen**: choose **More info**, then **Run anyway**.
 - **Linux AppImage**: `chmod +x` the file, then open it.
 
-Open the app, choose **Connect Claude Code** on the start page and run the copied command in a terminal. Any MCP client over stdio works. After that first start, the agent opens the app itself when it is not running.
-
 From source (Node 22 or newer):
 
 ```sh
 npm install
 npm start
 ```
+
+## Connect your agent
+
+Open **Settings > Agents** (⌘,) and press **Copy message**. Paste it in the chat of your agent and it connects itself. To do it by hand, the same page copies the command for Claude Code, Codex, Gemini CLI and VS Code, and the settings for Cursor or any other agent that runs local MCP servers.
+
+You do this once. Then:
+
+- An agent shows up in the toolbar as soon as its session starts, with the folder it works in.
+- When the app is closed, the agent opens it with its first call.
+- Every agent gets the same working rules through MCP, so you write none yourself. If your agent ignores them, **Copy rules** gives you the text for `AGENTS.md` or its own rules file.
 
 ## Use it
 
@@ -125,7 +133,7 @@ npm start
 | ⌘⇧E | Show the agent an element |
 | ⌘L | Address bar |
 | ⌘⇧P | Commands |
-| ⌘⇧G | Tabs side by side |
+| ⌘⇧G | Tabs or profiles side by side |
 | ⌘⇧N | Private tab |
 | ⌘Y / ⌘J | History / downloads |
 | ⌘T / ⌘W | New tab / close tab |
@@ -136,6 +144,7 @@ npm start
 | ⌘+ / ⌘- / ⌘0 | Zoom |
 | ⌘R | Reload |
 | ⌘⌥I | DevTools |
+| ⌘, | Settings |
 
 On Windows and Linux use Ctrl; history is Ctrl+H. DevTools is Ctrl+Shift+I.
 
@@ -146,7 +155,8 @@ On Windows and Linux use Ctrl; history is Ctrl+H. DevTools is Ctrl+Shift+I.
 | `get_selection` | What you picked, with your note |
 | `inspect` | Component, `file:line`, styles and size of an element |
 | `open`, `login_as`, `tabs`, `close` | Tabs and test accounts |
-| `act` | A list of clicks, typing, selects, key presses, drags, file uploads and answers to confirm boxes in one call |
+| `act` | A list of clicks, typing, selects, key presses, drags, file uploads and answers to confirm boxes in one call, with steps that wait for something or read text and table rows |
+| `audit` | Low contrast, controls without a name, cut-off text, sideways scrolling and focus you cannot see, in light and dark and at several widths |
 | `snapshot`, `wait_for` | Read the page, wait for something |
 | `requests`, `console_errors` | GraphQL and REST traffic, filtered by operation name or address, and errors |
 | `mock_response` | Fake GraphQL or REST responses |

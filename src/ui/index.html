@@ -22,11 +22,13 @@
       <button data-width="">Fit</button><button data-width="1440">1440</button><button data-width="1280">1280</button><button data-width="768">768</button><button data-width="375">375</button>
     </div>
     <button class="icon" id="pip" data-cmd="pip" aria-label="Picture in picture" hidden><svg viewBox="0 0 20 20"><rect x="2.5" y="4" width="15" height="12" rx="2"/><rect x="10" y="10" width="5.5" height="4" rx=".8" class="solid"/></svg></button>
+    <div class="seg" id="gridby" role="group" aria-label="What the grid shows" hidden><button data-by="tabs">Tabs</button><button data-by="profiles">Profiles</button></div>
     <button class="icon" id="gridder" data-cmd="grid" aria-label="Show tabs side by side"><svg viewBox="0 0 20 20"><rect x="3" y="3.5" width="5.8" height="5.5" rx="1.2"/><rect x="11.2" y="3.5" width="5.8" height="5.5" rx="1.2"/><rect x="3" y="11.5" width="5.8" height="5.5" rx="1.2"/><rect x="11.2" y="11.5" width="5.8" height="5.5" rx="1.2"/></svg></button>
     <button class="icon" data-cmd="theme" aria-label="Toggle light / dark of the page"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><path d="M10 3.5a6.5 6.5 0 0 1 0 13z" class="solid"/></svg></button>
     <button id="ads" role="switch" aria-checked="true"><span>Block ads</span><i></i></button>
     <button class="icon" data-cmd="devtools" aria-label="DevTools"><svg viewBox="0 0 20 20"><path d="M7 6l-4 4 4 4M13 6l4 4-4 4"/></svg></button>
-    <button class="icon" data-cmd="menu" aria-label="More tools" title="More tools"><svg viewBox="0 0 20 20"><g class="solid"><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/></g></svg></button>
+    <button id="agents" aria-haspopup="true" hidden><i></i><span></span></button>
+    <button class="icon" id="more" aria-haspopup="true" aria-label="Menu" title="Menu"><svg viewBox="0 0 20 20"><g class="solid"><circle cx="4" cy="10" r="1.6"/><circle cx="10" cy="10" r="1.6"/><circle cx="16" cy="10" r="1.6"/></g></svg></button>
     <button id="update" title="A newer version of Pair Browser is out" hidden></button>
     <button id="rec" data-cmd="record" title="Stop recording" hidden><i></i><span></span></button>
     <button class="pick" id="pick" aria-label="Show agent" data-cmd="pick" title="Point at something on the page and write what should change. Your agent gets the code behind it."><svg viewBox="0 0 20 20"><path d="M4 4l5 12 2-5 5-2z"/></svg><span>Show agent</span></button>
@@ -45,7 +47,7 @@
         <section id="servers"><h2>Running on this computer <button id="branches" class="quiet" title="Reads the project folders. macOS asks once." hidden>Show branch names</button></h2><div id="local" class="tiles"></div></section>
         <section id="marks"><h2>Bookmarks</h2><div id="saved" class="tiles"></div></section>
         <section id="latest"><h2>Recently visited</h2><div id="recent" class="tiles"></div></section>
-        <button id="connect"><b>Connect Claude Code</b><span>Copies one command. Run it in a terminal, then point at things on a page and Claude fixes them.</span></button>
+        <button id="connect"><b>Connect your coding agent</b><span>Claude Code, Codex, Cursor, Gemini CLI, VS Code and others. Point at things on a page and it fixes them.</span></button>
       </div>
     </div>
     <div id="grid" hidden></div>

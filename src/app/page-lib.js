@@ -484,7 +484,15 @@
   const hideCursor = (hidden) => {
     if (pointer) pointer.host.style.display = hidden ? 'none' : '';
   };
+  const read = (target) => {
+    const list = resolveAll(target).filter(visible);
+    if (!list.length || (typeof target === 'object' && target.nth !== undefined)) return snapshot({ root: refOf(resolveOne(target)), maxChars: 4000, maxRows: 30 }).text;
+    if (list.length === 1) return snapshot({ root: refOf(list[0]), maxChars: 4000, maxRows: 30 }).text;
+    const lines = list.slice(0, 40).map((e) => (e.type === 'password' ? '[hidden]' : cut(clean(e.innerText) || valueOf(e) || nameOf(e), 200)));
+    return `${list.length} elements:\n${lines.join('\n')}${list.length > 40 ? `\n… ${list.length - 40} more` : ''}`;
+  };
   window.__pair = {
+    read, describe, nameOf, visible,
     cursor, hideCursor,
     overlay,
     snapshot, point, dropPoint, fileInput, focusForFill, readValue, selectInfo, nativeSelect, option, status, pick, record,

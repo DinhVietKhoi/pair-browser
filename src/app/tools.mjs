@@ -1,4 +1,4 @@
-import { app, clipboard, dialog, Menu, shell } from 'electron';
+import { app, clipboard, dialog, shell } from 'electron';
 import { readdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -27,51 +27,39 @@ async function bookmarksOf(name) {
   return found;
 }
 
-export function toolsMenu({ win, tab, addBookmarks, notify, sleepNow, clearHistory, reopen, makeDefault, pip, reader, translate, record, sketch, react, pdf, sync, checkUpdate }) {
-  const page = tab && /^https?:/.test(tab.wc.getURL()) ? tab : null;
-  const origin = page && new URL(page.wc.getURL()).origin;
-  const run = (fn) => () => Promise.resolve(fn()).catch((e) => notify(e.message));
-  const inPage = (code) => page.wc.executeJavaScript(code, true);
-  Menu.buildFromTemplate([
-    { label: 'Reopen Closed Tab', click: reopen },
-    { label: 'Sleep Background Tabs Now', click: sleepNow },
-    { type: 'separator' },
-    { label: 'Save Full-Page Screenshot', enabled: !!page, click: run(async () => {
-      const path = join(app.getPath('downloads'), `page-${new Date().toISOString().replace(/[:.]/g, '-')}.png`);
-      await page.shot({ path, full: true, trusted: true });
-      notify('Screenshot saved', path);
-    }) },
-    { label: 'Picture in Picture', enabled: !!page, click: pip },
-    { label: page?.steps ? 'Stop Recording' : 'Record What I Do as Steps', enabled: !!page, click: record },
-    { label: 'React Components', enabled: !!page, click: react },
-    { label: 'Draw on a Screenshot', enabled: !!page, click: sketch },
-    { label: 'Reading View', enabled: !!page, click: reader },
-    { label: 'Translate With Google', enabled: !!page, click: translate },
-    { label: 'Print…', enabled: !!page, click: () => page.wc.print() },
-    { label: 'Save as PDF', enabled: !!page, click: pdf },
-    { type: 'separator' },
-    { label: 'Copy a Color from the Page', enabled: !!page, click: run(async () => {
-      const color = await inPage(`new EyeDropper().open().then((r) => r.sRGBHex, () => null)`);
-      if (!color) return;
-      clipboard.writeText(color);
-      notify(`Copied ${color}`);
-    }) },
-    { label: 'Reload Without Cache', enabled: !!page, click: () => page.wc.reloadIgnoringCache() },
-    { label: `Clear Data of ${origin ? new URL(origin).host : 'This Site'}…`, enabled: !!page, click: run(async () => {
-      const { response } = await dialog.showMessageBox(win, { type: 'question', message: `Clear cookies, storage and cache of ${new URL(origin).host}?`, detail: 'You will be signed out of this site in this profile.', buttons: ['Clear', 'Cancel'], defaultId: 1, cancelId: 1 });
-      if (response) return;
-      await page.wc.session.clearData({ origins: [origin] });
-      page.wc.reload();
-    }) },
-    { label: 'Open in System Browser', enabled: !!page, click: () => shell.openExternal(page.wc.getURL()) },
-    { type: 'separator' },
-    { label: 'Import Bookmarks From', submenu: Object.keys(BROWSERS).map((name) => ({ label: name, click: run(async () => {
-      const list = await bookmarksOf(name);
-      notify(list.length ? `${addBookmarks(list)} bookmarks added from ${name}` : `No bookmarks found in ${name}`);
-    }) })) },
-    { label: 'Sync Between Computers', click: sync },
-    { label: 'Clear History…', click: clearHistory },
-    { label: 'Make Default Browser', enabled: app.isPackaged, click: makeDefault },
-    { label: `Check for Updates (${app.getVersion()})`, click: checkUpdate }
-  ]).popup();
+export const browsersHere = async () => {
+  const names = Object.keys(BROWSERS);
+  const has = await Promise.all(names.map((name) => readdir(join(roots, BROWSERS[name][process.platform] ?? BROWSERS[name].linux)).then(() => true, () => false)));
+  return names.filter((_, i) => has[i]);
+};
+
+export async function importBookmarks(name, addBookmarks) {
+  if (!Object.hasOwn(BROWSERS, name)) return 'Unknown browser';
+  const list = await bookmarksOf(name);
+  return list.length ? `${addBookmarks(list)} bookmarks added from ${name}` : `No bookmarks found in ${name}`;
 }
+
+export const pageTools = {
+  fullShot: async (page, { notify }) => {
+    const path = join(app.getPath('downloads'), `page-${new Date().toISOString().replace(/[:.]/g, '-')}.png`);
+    await page.shot({ path, full: true, trusted: true });
+    notify('Screenshot saved', path);
+  },
+  print: (page) => page.wc.print(),
+  color: async (page, { notify }) => {
+    page.wc.focus();
+    const color = await page.wc.executeJavaScript(`new EyeDropper().open().then((r) => r.sRGBHex, () => null)`, true);
+    if (!color) return;
+    clipboard.writeText(color);
+    notify(`Copied ${color}`);
+  },
+  fresh: (page) => page.wc.reloadIgnoringCache(),
+  forgetSite: async (page, { win }) => {
+    const { origin, host } = new URL(page.wc.getURL());
+    const { response } = await dialog.showMessageBox(win, { type: 'question', message: `Clear cookies, storage and cache of ${host}?`, detail: 'You will be signed out of this site in this profile.', buttons: ['Clear', 'Cancel'], defaultId: 1, cancelId: 1 });
+    if (response) return;
+    await page.wc.session.clearData({ origins: [origin] });
+    page.wc.reload();
+  },
+  outside: (page) => shell.openExternal(page.wc.getURL())
+};

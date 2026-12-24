@@ -247,6 +247,71 @@ test('the grid shows one page at three sizes', async () => {
   await until('closed', async () => !(await state()).grid);
 });
 
+test('the grid takes sleeping tabs too, and a link opened from it joins it', async () => {
+  for (const p of ['/g1', '/g2', '/g3']) await open(p);
+  await cmd('sleepNow');
+  const mine = async () => (await state()).tabs.filter((t) => /\/g[1-9]$/.test(t.url));
+  await until('asleep', async () => (await mine()).filter((t) => t.asleep).length === 2);
+  await cmd('grid');
+  await until('all in the grid', async () => {
+    const s = await state();
+    return (await mine()).every((t) => s.grid?.includes(t.id) && !t.asleep);
+  });
+  await cmd('grid', { ids: (await mine()).map((t) => t.id) });
+  const page = await attach(/site\.localhost.*\/g3$/);
+  await page(`document.body.innerHTML = '<a id="l" target="_blank" href="/g4">go</a>'; 0`);
+  const send = await attach(/site\.localhost.*\/g3$/, true);
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 60, y: 60, button: 'left', clickCount: 1 });
+  await page(`window.open('/g4'); 0`);
+  await until('the link in the grid', async () => {
+    const s = await state();
+    const t = s.tabs.find((x) => x.url.endsWith('/g4'));
+    return t && s.grid?.includes(t.id) && s.grid.indexOf(t.id) === s.grid.indexOf((await mine()).find((x) => x.url.endsWith('/g3')).id) + 1;
+  });
+  await cmd('grid');
+  for (const t of await mine()) await cmd('close', { id: t.id });
+});
+
+test('the grid can show profiles, each with its own tabs', async () => {
+  const { id } = await cmd('saveProfile', { label: 'Second', color: '#2f6fed' });
+  await cmd('new', { profile: 'default' });
+  await cmd('go', { url: `${base}/p1` });
+  await until('/p1', async () => (await state()).tabs.some((t) => t.url.endsWith('/p1') && t.title === 'Page /p1'));
+  await cmd('new', { profile: id });
+  for (const path of ['/p2', '/p3']) {
+    if (path === '/p3') await cmd('new', { profile: id });
+    await cmd('go', { url: `${base}${path}` });
+    await until(path, async () => (await state()).tabs.some((t) => t.url.endsWith(path) && t.title === `Page ${path}`));
+  }
+  await cmd('grid', { by: 'profiles' });
+  const shown = async () => { const s = await state(); return (s.grid ?? []).map((x) => s.tabs.find((t) => t.id === x)).map((t) => `${t.profile === id ? 'second' : t.profile} ${t.url.split('/').pop()}`); };
+  await until('one cell for each', async () => (await shown()).filter((x) => /^(default|second)/.test(x)).join() === 'default p1,second p3');
+  await until('chips', () => ui(`[...document.querySelectorAll('.cell')].at(-1).querySelectorAll('.mate').length === 2`));
+  await ui(`[...document.querySelectorAll('.cell')].at(-1).querySelector('.mate button').click()`);
+  await until('switched inside the cell', async () => (await shown()).filter((x) => /^(default|second)/.test(x)).join() === 'default p1,second p2');
+  await cmd('close', { id: (await state()).active });
+  await until('the other tab takes its place', async () => (await shown()).filter((x) => /^(default|second)/.test(x)).join() === 'default p1,second p3');
+  await cmd('close', { id: (await state()).tabs.find((t) => t.url.endsWith('/p3')).id });
+  await until('cell gone', async () => (await shown()).filter((x) => /^(default|second)/.test(x)).join() === 'default p1');
+  await cmd('grid', { by: 'tabs' });
+  await cmd('grid');
+});
+
+test('an agent shows up as soon as its session starts and gets the shared rules', async () => {
+  const folder = join(home, 'my-shop');
+  mkdirSync(folder, { recursive: true });
+  const client = new Client({ name: 'codex-mcp-client', version: '1' });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'src', 'mcp', 'server.mjs')], cwd: folder, env }));
+  assert.match(client.getInstructions(), /same for every agent/);
+  await until('the agent', async () => (await state()).sessions.some((a) => a.name === 'Codex' && a.folder === 'my-shop'));
+  await until('chip', () => ui(`!document.getElementById('agents').hidden && /Codex/.test(document.getElementById('agents').title)`));
+  await ui(`showSettings('Agents')`);
+  assert.match(await until('listed', () => ui(`document.getElementById('here')?.textContent`)), /my-shop/);
+  await ui('hide()');
+  await client.close();
+  await until('gone', async () => !(await state()).sessions.length);
+});
+
 test('JSON is shown as a tree', async () => {
   await cmd('new');
   await cmd('go', { url: `${base}/data.json` });
@@ -557,8 +622,29 @@ test('unread notes say whether an agent is there and survive a restart', async (
 test('a newer version is offered', async () => {
   await until('offer', async () => (await state()).update?.version === '99.1.0');
   assert.equal(await ui(`document.getElementById('update').textContent`), 'Update to 99.1.0');
-  await ui(`window.pair.cmd('checkUpdate')`);
-  await until('the answer', () => ui(`/99\\.1\\.0 is available/.test(document.getElementById('toast').textContent)`));
+  await ui(`showSettings('About')`);
+  await until('version', () => ui(`/Pair Browser \\d+\\.\\d+\\.\\d+/.test(document.querySelector('.about').textContent)`));
+  await ui(`[...document.querySelectorAll('.option button')].find((b) => b.textContent === 'Check for updates').click()`);
+  await until('the answer', () => ui(`/Version 99\\.1\\.0 is available/.test(document.querySelector('.option [role=status]').textContent)`));
+  await ui('hide()');
+});
+
+test('settings are kept, and the menu works with the keyboard', async () => {
+  await cmd('setting', { name: 'theme', value: 'dark' });
+  assert.equal(await ui(`matchMedia('(prefers-color-scheme: dark)').matches`), true);
+  await cmd('setting', { name: 'theme', value: 'pink' });
+  assert.equal((await cmd('settings')).theme, 'dark');
+  await cmd('setting', { name: 'theme', value: 'system' });
+  await cmd('setting', { name: 'sleep', value: 0 });
+  assert.equal((await cmd('settings')).sleep, 0);
+  await cmd('setting', { name: 'sleep', value: 10 });
+  await open('/menu');
+  await ui('showMenu()');
+  assert.equal(await ui('document.activeElement.textContent'), 'Reading view');
+  const press = (key) => ui(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', bubbles: true })); document.activeElement.textContent`);
+  assert.equal(await press('ArrowDown'), 'Translate');
+  assert.match(await press('ArrowRight'), /Draw on a screenshot/);
+  await ui('hide()');
 });
 
 test('no label is cut off or spills out of its button', async () => {
@@ -599,12 +685,12 @@ test('no label is cut off or spills out of its button', async () => {
         state = { ...keep, dev: true, agents, connected, recording, picks, errors, requests, progress, update: { version: '10.12.14', phase: 'loading', percent: 88 } };
         lastPick = 999; pane = id; paneKey = ''; draw(); out.push(...scan(innerWidth + ' ' + id + (recording ? ' recording' : '')));
       }
-      state = { ...state, picks: [], agents: [], connected: false }; pane = 'picks'; paneKey = ''; draw(); out.push(...scan(innerWidth + ' guide'));
+      state = { ...state, picks: [], agents: [], sessions: [], connected: false }; pane = 'picks'; paneKey = ''; draw(); out.push(...scan(innerWidth + ' guide'));
       state = keep; pane = was; paneKey = ''; draw();
       return [...new Set(out)];
     })()`)));
-    for (const name of ['showProfiles', 'editProfile', 'showSets', 'showPlaces', 'showLogins', 'showHistory', 'showDownloads', 'showSketch'])
-      found.push(...(await ui(`Promise.resolve(${name}()).then(() => { const r = scan(innerWidth + ' ${name}'); hide(); return r; })`)));
+    for (const name of ['showProfiles', 'editProfile', 'showSets', 'showPlaces', 'showLogins', 'showHistory', 'showDownloads', 'showSketch', 'showMenu', "showSettings('General')", "showSettings('Tabs')", "showSettings('Privacy')", "showSettings('Agents')", "showSettings('About')"])
+      found.push(...(await ui(`Promise.resolve(${name.endsWith(')') ? name : `${name}()`}).then(() => { const r = scan(innerWidth + ' ${name.replace(/'/g, '')}'); hide(); return r; })`)));
   }
   await send('Emulation.clearDeviceMetricsOverride');
   await ui('document.adoptedStyleSheets = []; 0');

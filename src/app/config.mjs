@@ -24,7 +24,8 @@ export const config = {
 };
 export const ISOLATED = process.env.PAIR_ISOLATED === '1';
 export const SHOTS = expand(config.shotsDir ?? (ISOLATED ? join(tmpdir(), 'pair-browser-shots') : join(app.getPath('userData'), 'shots')));
-export const DOWNLOADS = expand(config.downloadsDir ?? app.getPath('downloads'));
+export let DOWNLOADS = expand(config.downloadsDir ?? app.getPath('downloads'));
+export const useDownloads = (path) => (DOWNLOADS = expand(path));
 const roots = [SHOTS, tmpdir(), '/tmp', '/private/tmp', ...(config.fileRoots ?? []).map(expand)];
 
 export function uploadPath(path) {

@@ -1,0 +1,28 @@
+<!doctype html><title>Audit</title>
+<style>
+body { margin: 0; background: #fff; color: #111; font: 14px/1.5 sans-serif; }
+.dark body { background: #141414; color: #eee; }
+#pale { color: oklch(0.8 0 0); }
+#big { color: #888; font-size: 30px; }
+#glass { background: rgb(0 0 0 / 0.9); color: #fff; }
+#darkonly { color: #111; }
+#photo { background: linear-gradient(red, blue); color: #f0f; }
+#cut, #cutok { width: 60px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#wide { width: 2000px; height: 10px; background: #eee; }
+#box { width: 200px; overflow: auto; } #box div { width: 3000px; height: 5px; }
+button { border: 1px solid #333; background: #fff; color: #111; outline: none; }
+#ringed:focus-visible { outline: 2px solid blue; }
+#hover { opacity: 0; }
+#fancy input:focus-visible + .inner { outline: 2px solid blue; }
+</style>
+<p id="pale">Too pale</p><p id="big">Large grey</p><p id="glass">On glass</p><p id="darkonly">Always dark text</p><p id="photo">On a picture</p>
+<button disabled style="color:#ccc">Off</button>
+<div id="cut">A very long customer name</div><div id="cutok" title="A very long customer name">A very long customer name</div>
+<button id="bare">Bare</button><button id="ringed">Ringed</button><button id="hover">Hidden</button><label id="fancy"><input type="checkbox" aria-label="Fancy" style="position:absolute;opacity:0"><span class="inner">box</span></label><button id="icon"><svg width="10" height="10"></svg></button>
+<div id="wide"></div><div id="box"><div></div></div>
+<table class="t"><tr><td>One</td></tr><tr><td>Two</td></tr></table>
+<button id="later">Load late</button><p id="late"></p>
+<script>
+document.documentElement.classList.toggle('dark', localStorage.getItem('theme') === 'dark');
+later.onclick = () => setTimeout(() => (late.innerHTML = '<b>Total 42</b>'), 900);
+</script>
