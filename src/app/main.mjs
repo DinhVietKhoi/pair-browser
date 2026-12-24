@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { app, BaseWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, session, shell } from 'electron';
+import { app, BaseWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, session, shell } from 'electron';
 import { appendFileSync, copyFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -455,13 +455,31 @@ function setGrid(ids) {
   push();
 }
 let thumbs = null;
+let picturing = false;
+async function picture(t) {
+  const image = await t.wc.capturePage();
+  const css = image.getSize();
+  if (!css.width || !css.height) return null;
+  const dense = screen.getDisplayMatching(win.getBounds()).scaleFactor;
+  const cell = cells[t.id] ?? { width: 720, height: 720 };
+  const wanted = Math.round(Math.min(cell.width, (cell.height * css.width) / css.height) * dense);
+  const source = Math.max(...image.getScaleFactors());
+  const raw = nativeImage.createFromBitmap(image.toBitmap({ scaleFactor: source }), { width: Math.round(css.width * source), height: Math.round(css.height * source) });
+  const fitted = raw.getSize().width > wanted ? raw.resize({ width: Math.max(wanted, 1), quality: 'best' }) : raw;
+  return `data:image/jpeg;base64,${fitted.toJPEG(88).toString('base64')}`;
+}
 async function sendThumbs() {
-  if (!win.isVisible() || win.isMinimized()) return;
-  for (const id of grid ?? []) {
-    const t = tabs.get(id);
-    if (!t || !isWatched(t) || blank(t)) continue;
-    const image = await t.wc.capturePage().catch(() => null);
-    if (image && !image.isEmpty() && grid) chrome.webContents.send('thumb', { id, src: `data:image/jpeg;base64,${image.resize({ width: 720 }).toJPEG(70).toString('base64')}` });
+  if (picturing || !win.isVisible() || win.isMinimized()) return;
+  picturing = true;
+  try {
+    for (const id of grid ?? []) {
+      const t = tabs.get(id);
+      if (!t || !isWatched(t) || blank(t)) continue;
+      const src = await picture(t).catch(() => null);
+      if (src && grid) chrome.webContents.send('thumb', { id, src });
+    }
+  } finally {
+    picturing = false;
   }
 }
 

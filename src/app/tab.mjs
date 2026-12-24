@@ -305,7 +305,7 @@ export class Tab extends EventEmitter {
 
   listRequests({ since = 0, operation, body = false, all = false } = {}) {
     return this.requests
-      .filter((r) => r.seq > since && (all || r.gql) && (!operation || r.gql?.some((g) => g.op.toLowerCase().includes(operation.toLowerCase()))))
+      .filter((r) => r.seq > since && (all || operation || r.gql) && (!operation || (r.gql?.length ? r.gql.map((g) => g.op) : [`${r.method} ${r.url}`]).some((name) => name.toLowerCase().includes(operation.toLowerCase()))))
       .map((r) => ({
         seq: r.seq,
         ...(r.gql?.length ? { op: r.gql.map((g) => g.op).join(', '), variables: r.gql.length === 1 ? r.gql[0].variables : r.gql.map((g) => g.variables) } : { url: `${r.method} ${r.url}` }),

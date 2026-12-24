@@ -1,7 +1,7 @@
 {
   "name": "pair-browser",
   "productName": "Pair Browser",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "A desktop browser where you point at your web app and your coding agent sees the component, the source line and the errors.",
   "type": "module",
   "main": "src/app/main.mjs",

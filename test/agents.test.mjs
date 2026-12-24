@@ -243,6 +243,10 @@ test('scripts see true colours and answer the leave-page question', async () => 
       return [...c.getImageData(1, 1, 1, 1).data];
     }, shot);
     assert.deepEqual(colour, [22, 119, 255, 255]);
+    assert.equal(await page.evaluate(() => {
+      document.body.style.height = '5000px';
+      return innerWidth - document.documentElement.clientWidth;
+    }), 0);
     assert.equal(await page.evaluate(() => confirm('nobody listens')), false);
     await page.goto(`${base}/who`);
     assert.equal(new URL(page.url()).pathname, '/who');
@@ -260,6 +264,16 @@ test('scripts see true colours and answer the leave-page question', async () => 
   } finally {
     await browser.close();
   }
+});
+
+test('a missing element names the closest ones, and REST requests are found by address', async () => {
+  await a.call('open', { url: base });
+  const miss = async (target) => (await a.call('act', { steps: [{ do: 'click', target }], timeout: 600 })).text;
+  assert.match(await miss({ role: 'button', name: 'Delete it' }), /element not found\. Closest on the page: \[e\d+\] button \\*"Delete/);
+  assert.doesNotMatch(await miss({ text: 'zzqqxx' }), /Closest/);
+  await a.call('act', { steps: [{ do: 'click', target: '#rest' }] });
+  assert.match((await a.call('requests', { operation: '/api/items' })).text, /GET http[^"]*\/api\/items/);
+  assert.doesNotMatch((await a.call('requests', { operation: '/api/nothing' })).text, /\/api\/items/);
 });
 
 test('Playwright scripts run in it with separate contexts', async () => {

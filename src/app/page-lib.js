@@ -174,10 +174,30 @@
     const shown = list.filter((e) => visible(e) || e.closest('.ant-select, .ant-checkbox-wrapper, .ant-radio-wrapper, .ant-radio-button-wrapper, .ant-upload'));
     return shown.length ? shown : list;
   }
+  const pairsOf = (s) => {
+    const t = clean(s).toLowerCase();
+    return new Set(Array.from({ length: Math.max(t.length - 1, 0) }, (_, i) => t.slice(i, i + 2)));
+  };
+  const alike = (a, b) => {
+    const [x, y] = [pairsOf(a), pairsOf(b)];
+    return x.size && y.size ? (2 * [...x].filter((p) => y.has(p)).length) / (x.size + y.size) : 0;
+  };
+  function closest(target) {
+    const wanted = typeof target === 'object' && (target.name ?? target.label ?? target.placeholder ?? target.text);
+    if (!wanted) return '';
+    const best = [...document.querySelectorAll('a[href], button, input, textarea, select, summary, [role], [contenteditable="true"]')]
+      .slice(0, 3000)
+      .filter((e) => INTERACTIVE.has(roleOf(e)) && visible(e))
+      .map((e) => ({ e, score: Math.max(alike(nameOf(e).slice(0, 200), wanted), alike(e.placeholder ?? '', wanted)) }))
+      .filter((x) => x.score > 0.35)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    return best.length ? `. Closest on the page: ${best.map(({ e }) => cut(describe(e), 100) + (e.placeholder && clean(e.placeholder) !== nameOf(e) ? ` placeholder "${cut(clean(e.placeholder), 60)}"` : '')).join(' ; ')}` : '';
+  }
   function resolveOne(target) {
     const list = resolveAll(target);
     const nth = typeof target === 'object' ? target.nth : undefined;
-    if (!list.length) throw new Error('element not found');
+    if (!list.length) throw new Error(`element not found${closest(target)}`);
     if (nth === undefined && list.length > 1) throw new Error(`${list.length} elements match, add nth or within: ${list.slice(0, 5).map((e) => cut(describe(e), 80)).join(' ; ')}`);
     const el = list.at(nth ?? 0);
     if (!el) throw new Error(`only ${list.length} elements match`);

@@ -148,7 +148,7 @@ On Windows and Linux use Ctrl; history is Ctrl+H. DevTools is Ctrl+Shift+I.
 | `open`, `login_as`, `tabs`, `close` | Tabs and test accounts |
 | `act` | A list of clicks, typing, selects, key presses, drags, file uploads and answers to confirm boxes in one call |
 | `snapshot`, `wait_for` | Read the page, wait for something |
-| `requests`, `console_errors` | GraphQL traffic and errors |
+| `requests`, `console_errors` | GraphQL and REST traffic, filtered by operation name or address, and errors |
 | `mock_response` | Fake GraphQL or REST responses |
 | `evaluate` | Run JavaScript in the agent's own tab |
 | `emulate` | Slow network or CPU, offline, time zone, reduced motion |

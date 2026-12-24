@@ -19,7 +19,7 @@ const freePort = () =>
 
 export async function launch(chromium, { headless = true } = {}) {
   const port = await freePort();
-  const app = startIsolated({ show: !headless, args: [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1'] });
+  const app = startIsolated({ show: !headless, args: [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1', ...(headless ? ['--hide-scrollbars'] : [])] });
   let remote;
   let shell;
   try {
