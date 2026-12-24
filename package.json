@@ -1,7 +1,7 @@
 {
   "name": "pair-browser",
   "productName": "Pair Browser",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "description": "Point at the bug, your coding agent fixes it. A browser for you and your agent, on macOS, Windows and Linux.",
   "type": "module",
   "main": "src/app/main.mjs",

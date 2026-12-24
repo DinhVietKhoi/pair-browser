@@ -251,6 +251,7 @@ test('the tools say what they do, and the side panel closes and opens', async ()
   assert.ok(rows.length >= 7);
   for (const [name, about, control] of rows) assert.ok(name && about.length > 15 && control, name);
   await ui('hide()');
+  await cmd('new');
   await cmd('go', { url: `${base.replace('site.', '')}/side` });
   await until('dev page', async () => (await state()).dev);
   const shown = () => ui("getComputedStyle(document.querySelector('aside')).display !== 'none'");
