@@ -279,15 +279,15 @@ export class Tab extends EventEmitter {
     }
   }
 
-  async settle(timeout = 20_000, { fresh = false } = {}) {
+  async settle(timeout = 20_000, { fresh = false, still = 150 } = {}) {
     const start = Date.now();
     let s = {};
     while (Date.now() - start < timeout) {
       s = await this.call('status').catch(() => ({}));
       const netQuiet = [...this.inflight].every((id) => this.stuck.has(id)) && Date.now() - this.lastNet > (fresh ? 600 : 250);
       const drawn = !fresh || (Date.now() - start > 600 && s.controls > 0) || Date.now() - start > 6000;
-      if (s.ready && drawn && !s.busy && netQuiet && !this.wc.isLoadingMainFrame() && (s.quietMs > 150 || Date.now() - start > 3000)) return { settled: true, ms: Date.now() - start };
-      await sleep(80);
+      if (s.ready && drawn && !s.busy && netQuiet && !this.wc.isLoadingMainFrame() && (s.quietMs > still || Date.now() - start > 3000)) return { settled: true, ms: Date.now() - start };
+      await sleep(30);
     }
     for (const id of this.inflight) this.stuck.add(id);
     return { settled: false, ms: Date.now() - start, why: !s.ready ? 'page has not rendered' : s.busy ? 'still loading (spinner or skeleton)' : `${this.inflight.size} requests pending` };
@@ -552,7 +552,7 @@ export class Tab extends EventEmitter {
         this.answer = s.dialog ? { accept: s.dialog === 'accept', text: s.dialog_text } : null;
         const r = await this.step(s, timeout);
         await sleep(60);
-        const st = await this.settle(timeout, { fresh: s.do === 'reload' || s.do === 'back' });
+        const st = await this.settle(timeout, { fresh: s.do === 'reload' || s.do === 'back', still: i < steps.length - 1 && ['fill', 'type', 'select', 'hover'].includes(s.do) ? 60 : 150 });
         await this.showCursor();
         done.push({ step: i + 1, do: s.do, ...r, ...(!st.settled && { note: `not settled: ${st.why}` }) });
       } catch (e) {
