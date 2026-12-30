@@ -147,8 +147,9 @@ export async function mayUse(win, page, permission, details) {
   return answer;
 }
 
-export function handleDownloads(session, own, notify) {
+export function handleDownloads(session, own, notify, forTest) {
   session.on('will-download', (_e, item) => {
+    if (forTest) return forTest(item);
     const dir = own ? DOWNLOADS : SHOTS;
     mkdirSync(dir, { recursive: true });
     const { name, ext } = parse(item.getFilename());

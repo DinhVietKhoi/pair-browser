@@ -43,6 +43,13 @@ before(async () => {
       return r.writeHead(302, { location: '/inside', 'set-cookie': `sid=s${signIns}; Path=/` }).end();
     }
     if (url.pathname === '/inside') return sessions.has(q.headers.cookie?.match(/sid=(\w+)/)?.[1]) ? html('<title>Inside</title><h1>Welcome inside</h1><button>Go</button>') : r.writeHead(302, { location: '/login' }).end();
+    if (url.pathname === '/down') return r.writeHead(500, { 'content-type': 'text/html' }).end('<title>Down</title><h1>Something is wrong here</h1><button>Again</button>');
+    if (url.pathname === '/moved') return r.writeHead(307, { location: '/api/people' }).end();
+    if (url.pathname === '/late') return html('<title>Late</title><button onclick="setTimeout(() => (document.getElementById(\'x\').innerHTML = \'<label>Password <input type=password></label>\'), 700)">Next</button><div id="x"></div>');
+    if (url.pathname === '/leaves') return html('<title>Leaves</title><h1>People</h1><button>Add</button><script>fetch("/moved").then((r) => r.json()).then((d) => d.items.length || (location.href = "/tidy"))</script>');
+    if (url.pathname === '/scheme') return html('<title>Scheme</title><style>:root{color-scheme:light dark}</style><h1>Readable in both</h1><button>Fine</button>');
+    if (url.pathname === '/out') return (sessions.clear(), r.writeHead(302, { location: '/login' }).end());
+    if (url.pathname === '/away') return html('<title>Away</title><h1>Welcome inside</h1><a href="/out">Log out</a>');
     r.writeHead(404).end();
   });
   await new Promise((r) => web.listen(0, '127.0.0.1', r));
@@ -170,6 +177,55 @@ test('a project signs in with a 2FA code, and again when the session ends', asyn
   assert.match(again.text, /signed in again/);
   assert.match(again.text, /Welcome inside/);
   assert.equal(signIns, 2);
+});
+
+test('check without a url looks at the page as it is', async () => {
+  await call('open', { url: `${base}/tidy` });
+  const r = await call('check', { widths: [1440] });
+  assert.match(r.text, /^\/tidy: no problems \(1440 px\)/);
+});
+
+test('check fails a page that answers with an error', async () => {
+  assert.match((await call('check', { url: `${base}/down`, themes: ['light'], widths: [1440] })).text, /failed request: HTTP 500 \/down/);
+});
+
+test('hard data follows redirects and starts every state on the same page', async () => {
+  const began = Date.now();
+  const r = await call('check', { url: `${base}/leaves`, themes: ['light'], widths: [1440], data: ['empty', 'long_text'] });
+  assert.match(r.text, /empty data: the site went to \/tidy/);
+  assert.doesNotMatch(r.text, /long_text data: the site went|did not come to rest/);
+  assert.ok(Date.now() - began < 14_000, r.text);
+  assert.match((await call('snapshot')).text, /leaves/);
+});
+
+test('dark contrast of a page that leaves its background to the browser', async () => {
+  assert.match((await call('check', { url: `${base}/scheme`, themes: ['dark'], widths: [1440] })).text, /no problems/);
+});
+
+test('a password field that shows late is not saved either', async () => {
+  await call('open', { url: `${base}/late` });
+  const typed = await call('act', { steps: [{ do: 'click', target: { role: 'button', name: 'Next' } }, { do: 'fill', target: { label: 'Password' }, value: 'hunter2' }] });
+  assert.match(typed.text, /"ok":\s*true/);
+  assert.match((await call('save_flow', { name: 'late' })).text, /vars: password/);
+  await call('open', { url: `${base}/tidy` });
+  assert.match((await call('save_flow', { name: 'elsewhere', start: '/late', steps: [{ do: 'fill', target: { label: 'Secret word' }, value: 'hunter2' }] })).text, /vars: value1/);
+  for (const n of ['late', 'elsewhere']) assert.doesNotMatch(readFileSync(join(home, 'flows', 'shop', `${n}.json`), 'utf8'), /hunter2/);
+});
+
+test('signing out by ref stays signed out', async () => {
+  await call('login_as', { account: 'an', project: 'shop', path: '/inside' });
+  const page = (await call('open', { url: '/away' })).text;
+  const ref = page.match(/(e\d+)[^\n]{0,40}Log out|Log out[^\n]{0,40}?\b(e\d+)/);
+  const before = signIns;
+  const r = await call('act', { steps: [{ do: 'click', target: ref[1] ?? ref[2] }] });
+  assert.match(r.text, /\/login/);
+  assert.equal(signIns, before);
+});
+
+test('a check that could not run is in the report as failed', async () => {
+  assert.ok((await call('check', { url: 'http://127.0.0.1:9/nothing', name: 'Dead server' })).error);
+  const { text } = await call('report', { title: 'Dead' });
+  assert.match(readFileSync(text.match(/: (\/.+|[A-Z]:.+)$/)[1], 'utf8'), /Dead server<\/h2><b class="bad">/);
 });
 
 test('the report is one file that names what passed and what failed', async () => {

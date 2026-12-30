@@ -25,7 +25,8 @@
   const hex = (c) => `#${c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`;
   const canvas = () => {
     const root = getComputedStyle(document.documentElement);
-    const base = root.colorScheme.startsWith('dark') ? [18, 18, 18] : [255, 255, 255];
+    const scheme = root.colorScheme === 'normal' ? (document.querySelector('meta[name="color-scheme"]')?.content ?? '') : root.colorScheme;
+    const base = /dark/.test(scheme) && (!/light/.test(scheme) || matchMedia('(prefers-color-scheme: dark)').matches) ? [18, 18, 18] : [255, 255, 255];
     return rgba(root.backgroundColor)[3] ? base : over(rgba(getComputedStyle(document.body).backgroundColor), base);
   };
   const parentOf = (el) => el.assignedSlot ?? el.parentElement ?? el.getRootNode().host ?? null;

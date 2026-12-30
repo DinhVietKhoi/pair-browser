@@ -72,6 +72,19 @@ test('panels float over the page and leave it in place', { skip }, async () => {
   }
 });
 
+test('leaving the grid keeps the page that was used last', { skip }, async () => {
+  await cmd('grid', { by: 'profiles' });
+  await wait(800);
+  const id = await ui("state.tabs.find((t) => t.url.endsWith('/four')).id");
+  await onWindow(`win.contentView.children.find((v) => v.webContents?.getURL().endsWith('/four')).webContents.emit('focus')`);
+  await wait(300);
+  await cmd('grid');
+  await wait(600);
+  assert.equal(await ui('state.active'), id);
+  assert.ok(await ui("$('start').hidden && state.tabs.some((t) => t.id === state.active)"));
+  whole(await painted('left-by-focus', '#stage'), 1);
+});
+
 test('a new tab opens inside the cell of its profile', { skip }, async () => {
   if (!(await ui('!!state.grid'))) await cmd('grid', { by: 'profiles' });
   await wait(600);

@@ -34,6 +34,7 @@ async function agent() {
   };
   return { call, close: () => c.close(), read: async (id) => (await call('evaluate', { script: `document.getElementById('${id}').textContent` })).json().value };
 }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn) => {
   for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await fn()) return;
   throw new Error(`waited 10 s for ${what}`);
@@ -259,9 +260,15 @@ test('the window never enlarges the page of a script', async () => {
     await look('phone size', 390, 844);
     await page.setViewportSize({ width: 1440, height: 900 });
     await look('back to a computer size', 1440, 900);
+    await main('(win.setContentSize(1680, 1000), 0)');
+    if (await ui('!state.single')) await ui(`pair.cmd('grid').then(() => pair.cmd('activate', { id: state.tabs[0].id }))`);
+    await sleep(500);
+    await ui(`(window.flips = 0, new MutationObserver(() => window.flips++).observe(document.body, { attributeFilter: ['class'] }), 0)`);
+    await sleep(1500);
+    assert.ok((await ui('window.flips')) < 3, 'the window switches back and forth');
     await main('(win.setContentSize(1000, 700), 0)');
     await look('small window', 1440, 900);
-    await ui(`pair.cmd('grid').then(() => pair.cmd('activate', { id: state.tabs[0].id }))`);
+    if (await ui('!state.single')) await ui(`pair.cmd('grid').then(() => pair.cmd('activate', { id: state.tabs[0].id }))`);
     await look('opened in a small window', 1440, 900);
     const second = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
     await second.goto(base);

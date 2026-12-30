@@ -899,7 +899,7 @@ function drawBar(tab) {
   $('profile').hidden = !!tab?.agent;
   $('profile').lastElementChild.textContent = state.profile === 'temporary' ? L('Private') : (p?.label ?? tab?.label ?? 'Default');
   $('profile').firstElementChild.replaceWith(portrait(p ?? { label: $('profile').lastElementChild.textContent, color: tab?.color }));
-  document.body.classList.toggle('grid', !!state.grid);
+  document.body.classList.toggle('grid', !!state.grid && !state.single);
   if (state.failed) {
     $('why').textContent = explain(state.failed);
     const danger = state.failed.reason === 'DANGEROUS';

@@ -303,7 +303,7 @@
     };
     const el = !typing ? null : target === undefined ? document.activeElement : resolveAll(target)[0];
     const field = el && (el.matches('input, textarea, [contenteditable="true"]') ? el : el.querySelector('input, textarea'));
-    return { ...(target !== undefined && { target: keep(target) }), ...(to !== undefined && { to: keep(to) }), ...(field && isSecret(field) && { secret: true }) };
+    return { ...(target !== undefined && { target: keep(target) }), ...(to !== undefined && { to: keep(to) }), ...(field && isSecret(field) && { secret: true }), ...(typing && !field && { unsure: true }) };
   };
   const status = () => ({
     ready: document.readyState !== 'loading' && !!document.body && document.body.innerText.trim().length > 0,

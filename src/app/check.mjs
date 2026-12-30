@@ -88,6 +88,7 @@ export async function runCheck(t, { load, wanted, themes, widths, data = [], dir
       if (theme || (i === 0 && load)) {
         const r = await load(theme);
         mark = r.mark;
+        if (t.status >= 400) await add('request', `HTTP ${t.status} ${t.wc.getURL()}`, widths.map((w) => [theme, w].filter(Boolean).join(' ')));
         if (!r.settled && r.why) notes.push(`the page did not come to rest: ${r.why}`);
         if (r.note) notes.push(r.note);
         if (wanted && pathOf(t.wc.getURL()) !== pathOf(wanted)) notes.push(`this looked at ${pathOf(t.wc.getURL())}: the site sent ${pathOf(wanted)} there`);
@@ -114,6 +115,7 @@ export async function runCheck(t, { load, wanted, themes, widths, data = [], dir
 
   async function hardStates() {
     const kept = t.mocks;
+    const home = t.wc.getURL();
     try {
       for (const mode of data) {
         const label = `data ${mode}`;
@@ -121,13 +123,15 @@ export async function runCheck(t, { load, wanted, themes, widths, data = [], dir
         await t.setViewport({ width: widths[0], height: phone(widths[0]) });
         await t.setMocks([{ any: true, mode, ...(mode === 'slow' && { delayMs: 3000 }) }]);
         const mark = t.mark();
-        await t.reload();
+        await t.reload(home);
         if (mode === 'slow') {
           for (const end = Date.now() + 8000; !t.mocks[0].hits && Date.now() < end; ) await sleep(50);
           await sleep(700);
           if (t.mocks[0].hits && !(await t.inAudit('loadingSign'))) await add('silent', 'no spinner, skeleton or text while the data is loading', label);
         }
-        await t.settle(15_000, { fresh: true });
+        const rest = await t.settle(15_000, { fresh: true });
+        if (!rest.settled) notes.push(`${mode} data: the page did not come to rest: ${rest.why}`);
+        if (pathOf(t.wc.getURL()) !== pathOf(home)) notes.push(`${mode} data: the site went to ${pathOf(t.wc.getURL())}`);
         if (!t.mocks[0].hits) {
           notes.push(`${mode}: the page asked for no data that could be faked`);
           continue;
@@ -145,7 +149,7 @@ export async function runCheck(t, { load, wanted, themes, widths, data = [], dir
       }
     } finally {
       await t.setMocks(kept);
-      await t.reload();
+      await t.reload(home);
       await t.settle(undefined, { fresh: true });
     }
   }

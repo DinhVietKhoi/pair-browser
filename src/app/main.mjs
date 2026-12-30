@@ -77,6 +77,13 @@ const sleepMinutes = () => settings.get().sleep ?? config.sleepAfterMinutes ?? 1
 const sleepAfter = () => (ISOLATED || !sleepMinutes() ? Infinity : sleepMinutes() * 60_000);
 const testTabs = new Map();
 const testPopups = new Map();
+const testDownloads = [];
+function keepTestDownload(partition, item) {
+  const path = join(HOME, 'test-downloads', randomUUID());
+  mkdirSync(join(HOME, 'test-downloads'), { recursive: true });
+  item.setSavePath(path);
+  testDownloads.push({ partition, url: item.getURL(), done: new Promise((r) => item.once('done', (_e, state) => r({ path, state }))) });
+}
 const testGrants = new Map();
 const settings = store('settings', {});
 const focusOn = (wc) => process.env.PAIR_HIDDEN === 'away' || wc.focus();
@@ -146,7 +153,7 @@ function prepare(partition, own) {
     vault.watch(s);
   }
   if (own && !test && !partition.startsWith('temporary-')) watchAccount(partition, () => push());
-  handleDownloads(s, own, notify);
+  handleDownloads(s, own, notify, test && ((item) => keepTestDownload(partition, item)));
   const granted = (permission) => ['clipboard-sanitized-write', 'fullscreen'].includes(permission) || !!testGrants.get(partition)?.has(permission);
   s.setPermissionCheckHandler((_wc, permission, origin) => (own && !test ? alreadyMayUse(origin, permission) : granted(permission)));
   s.setPermissionRequestHandler((wc, permission, done, details) => {
@@ -250,7 +257,7 @@ async function loadIcon(tab, urls) {
     if (res.ok && /^image\//.test(type) && data.length < 60_000) icons.set(url, `data:${type.split(';')[0]};base64,${data.toString('base64')}`);
   }
   tab.icon = icons.get(url);
-  if (!tab.private) keepIcon(tab.wc.getURL(), tab.icon);
+  if (!tab.temporary) keepIcon(tab.wc.getURL(), tab.icon);
   push();
 }
 
@@ -360,7 +367,7 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
     W.active = tab.id;
     push();
   }));
-  if (!owner) everyday(tab, isPrivate || temporary);
+  if (!owner) everyday(tab);
   tab.wc.on('input-event', (_e, input) => {
     if (['mouseDown', 'mouseUp', 'keyDown', 'rawKeyDown', 'gestureTap', 'touchEnd'].includes(input.type)) tab.gesture = Date.now();
   });
@@ -412,8 +419,8 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
   return tab;
 }
 
-function everyday(tab, isPrivate) {
-  const { wc } = tab;
+function everyday(tab) {
+  const { wc, temporary } = tab;
   const follow = () => {
     tab.watch(isDev(tab)).catch(() => {});
     saveSession();
@@ -435,16 +442,16 @@ function everyday(tab, isPrivate) {
       if (agentMayOpen(url)) refreshServers().catch(() => {});
     }
     tab.origin = origin;
-    if (!isPrivate) visited(url);
+    if (!temporary) visited(url);
     follow();
   });
   wc.on('did-navigate-in-page', (_e, url, main) => {
     if (main) setTimeout(() => vault.settle(wc.id), 1500);
-    if (main && !isPrivate) visited(url);
+    if (main && !temporary) visited(url);
     follow();
   });
   wc.on('page-title-updated', (_e, title) => {
-    if (!isPrivate) visited(wc.getURL(), title);
+    if (!temporary) visited(wc.getURL(), title);
   });
   wc.on('before-input-event', (_e, input) => {
     if (input.type === 'keyDown' && (input.key.length === 1 && (!(input.meta || input.control) || input.key.toLowerCase() === 'v'))) tab.busy = true;
@@ -540,6 +547,7 @@ function profileGrid() {
 }
 
 function fitTest() {
+  if (process.env.PAIR_HIDDEN === '1') return;
   const tab = tabs.get(W.active);
   if (!tab || !isTest(tab) || blank(tab) || (W.grid && !W.single)) return;
   const { width = 0, height = 0 } = tab.viewport ?? {};
@@ -558,6 +566,8 @@ function setGrid(ids, by = W.gridBy, single = false) {
   W.gridBy = W.grid ? by : 'tabs';
   if (!W.grid) W.gridAt = 0;
   if (W.grid && !W.grid.includes(W.active)) W.active = W.grid[0];
+  const shown = anyTab(W.active);
+  if (was && !W.grid && shown && !shown.owner) W.person = groupOf(shown);
   for (const id of W.grid ?? []) if (asleep.has(id) && (!light() || id === W.active)) wake(id, true);
   for (const id of W.grid ?? []) if (stills.has(id)) W.chrome.webContents.send('thumb', { id, src: stills.get(id) });
   if (was && !W.grid) for (const t of [...tabs.values()]) if (t.filler && blank(t) && isHome(t) && t.id !== W.active) closeTab(t.id, true);
@@ -632,7 +642,7 @@ function closeTab(id, sleeping = false) {
   const tab = tabs.get(id);
   if (!tab) return;
   if (!isHome(tab)) return within(homeOf(tab), closeTab, id, sleeping);
-  if (!sleeping && !tab.owner && !tab.private && !blank(tab)) closed.push({ url: tab.wc.getURL(), partition: tab.partition, label: tab.label });
+  if (!sleeping && !tab.owner && !tab.temporary && !blank(tab)) closed.push({ url: tab.wc.getURL(), partition: tab.partition, label: tab.label });
   if (W.full === tab) W.full = null;
   if (offer?.tab === id) offer = null;
   if (W.grid?.includes(id)) {
@@ -758,7 +768,7 @@ function pushHere() {
   W.timer = setTimeout(() => {
     W.timer = null;
     keepPicks();
-    if (!W.chrome || W.chrome.webContents.isDestroyed()) return;
+    if (!W.chrome || W.chrome.webContents.isDestroyed() || (process.env.PAIR_HIDDEN === '1' && testTabs.size)) return;
     const tab = tabs.get(W.active);
     W.chrome.webContents.send(
       'state',
@@ -1309,6 +1319,10 @@ const commands = {
     fitTest();
     push();
   },
+  testDownload: ({ partition, url }) => {
+    const i = testDownloads.findIndex((d) => d.partition === `test-${partition}` && d.url === url);
+    return i < 0 ? null : testDownloads.splice(i, 1)[0].done;
+  },
   testPermissions: ({ partition, list }) => {
     if (ISOLATED) testGrants.set(`test-${partition}`, new Set(list.map((p) => TEST_PERMISSIONS[p] ?? p)));
   },
@@ -1346,8 +1360,9 @@ const commands = {
   theme: async () => {
     const tab = tabs.get(W.active);
     if (!tab) return;
-    const now = await tab.cdp('Runtime.evaluate', { expression: `localStorage.getItem(${JSON.stringify(projectOf(tab.wc.getURL()).themeKey ?? 'theme')})`, returnByValue: true });
-    await tab.setTheme(now.result.value === 'dark' ? 'light' : 'dark');
+    const { themeKey = 'theme', themeValue } = projectOf(tab.wc.getURL());
+    const now = await tab.cdp('Runtime.evaluate', { expression: `localStorage.getItem(${JSON.stringify(themeKey)})`, returnByValue: true });
+    await tab.setTheme(now.result.value === (themeValue?.('dark') ?? 'dark') ? 'light' : 'dark');
   },
   pick,
   sendPick: ({ id, note }) => {
@@ -1508,7 +1523,7 @@ async function view(tab, settled) {
 function installMcp() {
   const command = process.env.APPIMAGE ?? process.execPath;
   const script = app.isPackaged ? join(HOME, 'mcp.mjs') : join(ROOT, 'src', 'mcp', 'server.mjs');
-  if (app.isPackaged) for (const name of ['mcp.mjs', 'playwright.mjs']) copyFileSync(join(ROOT, 'dist', name), join(HOME, name));
+  if (app.isPackaged) for (const name of ['mcp.mjs', 'playwright.mjs', 'playwright-test.mjs']) copyFileSync(join(ROOT, 'dist', name), join(HOME, name));
   writeFileSync(LAUNCH, JSON.stringify({ command, args: app.isPackaged ? [] : [ROOT] }));
   return setups(command, script, process.platform === 'win32');
 }
@@ -1546,12 +1561,15 @@ async function signInAgain(tab, url) {
   tab.signingIn = true;
   try {
     await signIn(tab, { ...s, path: url });
+    if (signedOut(tab.wc.getURL(), s.project)) throw new Error(`the session of ${s.account} ended and signing in again did not work`);
+    check(tab.wc.getURL());
+  } catch (e) {
+    if (!tab.wc.isDestroyed() && !agentMayOpen(tab.wc.getURL())) closeTab(tab.id);
+    throw e;
   } finally {
     tab.signingIn = false;
-    tab.done = { start: tab.wc.getURL(), steps: [] };
+    if (!tab.wc.isDestroyed()) tab.done = { start: tab.wc.getURL(), steps: [] };
   }
-  if (signedOut(tab.wc.getURL(), s.project)) throw new Error(`the session of ${s.account} ended and signing in again did not work`);
-  check(tab.wc.getURL());
   return 'the session had ended, signed in again';
 }
 async function visit(tab, url) {
@@ -1565,6 +1583,14 @@ function keepResult(client, r) {
   client.results.delete(r.name);
   client.results.set(r.name, r);
   if (client.results.size > 200) client.results.delete(client.results.keys().next().value);
+}
+async function recorded(client, name, work) {
+  try {
+    return await work();
+  } catch (e) {
+    keepResult(client, { name, ok: false, about: e.message, items: [], pictures: [] });
+    throw e;
+  }
 }
 const stampDir = (kind) => join(SHOTS, `${kind}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
 const projectFor = (tab, base) => projectOf(base ?? tab?.wc.getURL() ?? config.defaultBase);
@@ -1605,6 +1631,7 @@ const tools = {
       return { login: result?.reused ? 'reused session' : 'signed in', ...(await view(tab)) };
     } catch (e) {
       tab.signingIn = false;
+      tab.done = null;
       if (!current || !agentMayOpen(tab.wc.getURL())) closeTab(tab.id);
       throw e;
     }
@@ -1614,6 +1641,7 @@ const tools = {
     const full = current && url.startsWith('/') ? new URL(url, current.wc.getURL()).href : url;
     check(full);
     const tab = !current || fresh ? agentTab(client, { partition: current?.partition ?? `agent-${client.id}`, label: current?.label ?? 'not signed in' }) : current;
+    if (tab !== current && tab.partition === current?.partition) tab.signedAs = current.signedAs;
     const r = await visit(tab, full);
     return { ...(r.note && { session: r.note }), ...(await view(tab, r)), requests: tab.happened(r.mark), mark: r.mark };
   },
@@ -1628,7 +1656,7 @@ const tools = {
     const before = new Set(mine(client));
     const from = t.wc.getURL();
     const result = await t.act(steps, { timeout });
-    const leaving = steps.some((s) => /log ?-?out|sign ?-?out|đăng xuất/i.test(JSON.stringify(s.target ?? '')));
+    const leaving = [...steps, ...(t.done?.steps.slice(-steps.length) ?? [])].some((s) => /log ?-?out|sign ?-?out|đăng xuất/i.test(JSON.stringify(s.target ?? '')));
     const again = leaving ? null : await signInAgain(t, from);
     if (again) result.session = `${again}, now at the page where these steps began. Repeat them if they did not finish`;
     const opened = mine(client).filter((x) => !before.has(x));
@@ -1653,7 +1681,8 @@ const tools = {
     const began = Date.now();
     const wanted = themes ?? (full ? ['light', 'dark'] : null);
     const address = full ?? t.wc.getURL();
-    const { themeKey = 'theme' } = projectOf(address);
+    const project = projectOf(address);
+    const { themeKey = 'theme' } = project;
     const key = JSON.stringify(themeKey);
     let kept;
     let opened = false;
@@ -1661,12 +1690,12 @@ const tools = {
       let r;
       if (full && !opened) r = await visit(t, full);
       opened = true;
-      if (!theme) return r;
+      if (!theme) return r ?? { mark: t.mark(), settled: true };
       kept ??= { value: (await t.evaluate(`localStorage.getItem(${key})`)).value, scheme: t.features?.['prefers-color-scheme'] };
       const mark = r && r.note ? t.mark() : (r?.mark ?? t.mark());
       if (r && kept.value === null && theme === 'light' && !t.features?.['prefers-color-scheme']) {
         await t.media({ 'prefers-color-scheme': theme });
-        await t.evaluate(`localStorage.setItem(${key}, ${JSON.stringify(theme)})`);
+        await t.evaluate(`localStorage.setItem(${key}, ${JSON.stringify(project.themeValue?.(theme) ?? theme)})`);
         const looks = (await t.inAudit('find')).background;
         if (/^#[c-f]/i.test(looks)) return { ...r, mark, ...(await t.settle(3000)) };
       }
@@ -1680,17 +1709,18 @@ const tools = {
       await t.settle(undefined, { fresh: true });
     });
     const states = data === true ? STATES : data;
-    const r = await runCheck(t, { load, wanted: full, themes: wanted, widths, data: states, dir: stampDir('check'), restore });
+    const { pathname, host, search, hash } = new URL(withoutSecrets(address));
+    const title = name ?? `${host}${pathname}${search}${hash}`;
+    const r = await recorded(client, title, () => runCheck(t, { load, wanted: full, themes: wanted, widths, data: states, dir: stampDir('check'), restore }));
     check(t.wc.getURL());
-    const { pathname, host } = new URL(address);
-    const title = name ?? `${host}${pathname}`;
-    keepResult(client, { name: title, ok: r.ok, about: r.tried, items: r.all, pictures: r.pictures });
+    const locked = !!full && !signedOut(full, project) && signedOut(t.wc.getURL(), project);
+    keepResult(client, { name: title, ok: r.ok && !locked, about: r.tried, items: [...r.all, ...r.notes.map((text) => ({ text }))], pictures: r.pictures });
     return { report: [`${pathname}: ${r.lines[0]}, ${((Date.now() - began) / 1000).toFixed(1)} s`, ...r.lines.slice(1)].join('\n') };
   },
   async save_flow(client, { name, tab: id, start, steps }) {
     const t = writable(client, id);
     const from = start ? new URL(start, t.wc.getURL()).href : t.done?.start;
-    const list = steps ? await Promise.all(steps.map(async (s) => ({ ...s, ...(await t.call('lasting', { target: s.target, to: s.to, typing: s.do === 'fill' || s.do === 'type' }).catch(() => ({}))) }))) : t.done?.steps;
+    const list = steps ? await Promise.all(steps.map(async (s) => ({ ...s, ...(await t.lasting(s)) }))) : t.done?.steps;
     if (!from || !list?.length) throw new Error('nothing to save: open a page and act on it first, or pass start and steps');
     if (JSON.stringify(list).match(/"(?:target|to)":(?:"e\d+"|\{"ref")/)) throw new Error('a step uses a ref that is gone from the page: give that target as role + name, label or css');
     check(from);
@@ -1708,13 +1738,14 @@ const tools = {
       const list = await flows.all(project);
       return { report: list.length ? list.map((f) => `${f.name}: ${f.steps.length} steps from ${f.start}${variablesOf(f).length ? `, vars: ${variablesOf(f).join(', ')}` : ''}`).join('\n') : `no flow is saved for ${project}` };
     }
-    const flow = await flows.read(project, name);
+    const owners = await flows.owners(name);
+    const flow = await flows.read(!owners.includes(project.replace(/[^\p{L}\p{N}_.-]/gu, '_')) && owners.length === 1 ? owners[0] : project, name);
     const { start, steps } = filled(flow, vars);
     const url = new URL(start, base ?? (current && /^https?:/.test(current.wc.getURL()) ? current.wc.getURL() : flow.base)).href;
     check(url);
     const t = current ?? agentTab(client, { partition: `agent-${client.id}`, label: 'not signed in' });
     const began = Date.now();
-    const visited = await visit(t, url);
+    const visited = await recorded(client, name, () => visit(t, url));
     const { done, failed } = await t.perform(steps);
     check(t.wc.getURL());
     const took = `${((Date.now() - began) / 1000).toFixed(1)} s`;
@@ -1812,6 +1843,7 @@ const tools = {
     const size = t.viewport;
     const key = JSON.stringify(projectOf(t.wc.getURL()).themeKey ?? 'theme');
     const kept = themes && (await t.evaluate(`localStorage.getItem(${key})`)).value;
+    const scheme = t.features?.['prefers-color-scheme'] ?? '';
     const results = [];
     try {
       for (const theme of themes ?? [null]) {
@@ -1828,7 +1860,7 @@ const tools = {
       if (widths) await t.setViewport(size);
       if (themes) {
         await t.evaluate(kept === null ? `localStorage.removeItem(${key})` : `localStorage.setItem(${key}, ${JSON.stringify(kept)})`);
-        await t.media({ 'prefers-color-scheme': '' });
+        await t.media({ 'prefers-color-scheme': scheme });
         await t.reload();
         await t.settle(undefined, { fresh: true });
       }
@@ -1844,20 +1876,21 @@ const tools = {
     const address = (x) => (x.startsWith('/') ? new URL(x, here?.wc.getURL()).href : x);
     [before, after].filter((x) => !/^t\d+$/.test(x)).forEach((x) => check(address(x)));
     const seen = [];
+    const sizes = new Map();
     let spare = null;
     try {
       for (const x of [before, after]) {
         const t = /^t\d+$/.test(x) ? writable(client, x) : (spare ??= agentTab(client, { partition: here?.partition ?? `agent-${client.id}`, label: here?.label ?? 'not signed in' }));
         if (t === spare && here) t.signedAs = here.signedAs;
-        const size = t.viewport;
+        if (!sizes.has(t)) sizes.set(t, t.viewport);
         await t.setViewport({ width, height: 900 });
         if (t === spare) await visit(t, address(x));
         else await t.settle(5000);
         check(t.wc.getURL());
         seen.push(await t.roles());
-        await t.setViewport(size);
       }
     } finally {
+      for (const [t, size] of sizes) if (t !== spare) await t.setViewport(size).catch(() => {});
       if (spare) closeTab(spare.id, true);
     }
     const r = compareRoles(...seen);

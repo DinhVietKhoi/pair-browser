@@ -910,3 +910,17 @@ test('open tabs come back after a restart, only the active one is loaded', async
   assert.equal(tabs.filter((t) => !t.asleep).length, 1);
   assert.deepEqual(tabs.map((t) => t.url).filter(Boolean).length, before.length);
 });
+
+test('a profile hidden from agents keeps history, a private tab does not', async () => {
+  const hidden = await cmd('saveProfile', { label: 'Hidden', color: '#2f6fed', isPrivate: true });
+  await cmd('new', { profile: hidden.id });
+  await cmd('go', { url: `${base}/hidden-work` });
+  await until('history of the hidden profile', async () => (await cmd('suggest', { text: 'hidden-work' })).length || (await cmd('history', { text: 'hidden-work' })).length);
+  assert.equal((await cmd('history', { text: 'hidden-work' })).length, 1);
+  await cmd('close', { id: (await state()).active });
+  await cmd('privateTab');
+  await cmd('go', { url: `${base}/secret-visit` });
+  await until('the private page', async () => (await state()).tabs.find((t) => t.url.endsWith('/secret-visit') && t.title));
+  assert.equal((await cmd('history', { text: 'secret-visit' })).length, 0);
+  await cmd('close', { id: (await state()).active });
+});

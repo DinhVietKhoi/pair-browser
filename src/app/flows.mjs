@@ -38,6 +38,11 @@ export function flowStore(root) {
       const known = (await all(project)).map((f) => f.name);
       throw new Error(`no flow "${name}" for ${project}${known.length ? `, saved: ${known.join(', ')}` : ', none is saved yet'}`);
     },
+    async owners(name) {
+      const found = [];
+      for (const d of await readdir(root, { withFileTypes: true }).catch(() => [])) if (d.isDirectory() && (await readdir(join(root, d.name))).includes(`${good(name)}.json`)) found.push(d.name);
+      return found;
+    },
     async save(project, name, flow) {
       const path = join(folder(project), `${good(name)}.json`);
       await mkdir(folder(project), { recursive: true });
@@ -49,10 +54,12 @@ export function flowStore(root) {
 
 export function withoutSecretValues(steps) {
   let n = 0;
-  return steps.map(({ secret, ...s }) => {
-    if (!secret) return s;
+  let m = 0;
+  return steps.map(({ secret, unsure, ...s }) => {
+    if ((!secret && !unsure) || /^\{\{.+\}\}$/.test(String(s.value))) return s;
+    if (!secret) return { ...s, value: `{{value${++m}}}` };
     n++;
-    return /^\{\{.+\}\}$/.test(String(s.value)) ? s : { ...s, value: n === 1 ? '{{password}}' : `{{secret${n}}}` };
+    return { ...s, value: n === 1 ? '{{password}}' : `{{secret${n}}}` };
   });
 }
 

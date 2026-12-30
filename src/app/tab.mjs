@@ -48,6 +48,8 @@ export class Tab extends EventEmitter {
   constructor({ id, partition, label, owner = null, restore = null }) {
     super();
     Object.assign(this, { id, partition, label, owner, restore, viewport: null, zoom: 1, area: null });
+    const forScript = partition.startsWith('test-');
+    this.bare = forScript && process.env.PAIR_HIDDEN === '1';
     this.requests = [];
     this.dialogs = [];
     this.errors = [];
@@ -59,10 +61,18 @@ export class Tab extends EventEmitter {
     this.mocks = [];
     this.byId = new Map();
     this.sessions = new Map();
-    this.view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, backgroundThrottling: !owner } });
+    this.view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, backgroundThrottling: !owner && !forScript } });
     this.wc = this.view.webContents;
     this.ready = this.attach();
     for (const e of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) this.wc.on(e, () => this.emit('change'));
+    this.wc.on('did-navigate', (_e, url, code) => {
+      this.status = code;
+      const origin = URL.canParse(url) ? new URL(url).origin : null;
+      if (!this.owner && this.themed && origin !== this.themed) {
+        this.themed = null;
+        this.media({ 'prefers-color-scheme': '' }).catch(() => {});
+      }
+    });
     this.wc.on('did-navigate', () => {
       this.placed = null;
       if (this.area) this.layout(this.area, this.fit, this.cell).catch(() => {});
@@ -81,6 +91,7 @@ export class Tab extends EventEmitter {
       this.detached = reason;
       this.emit('change');
     });
+    if (this.bare) return;
     if (!this.restore) await this.wc.loadURL('about:blank');
     const setup = [
       this.cdp('Page.enable'),
@@ -245,8 +256,9 @@ export class Tab extends EventEmitter {
       return go();
     }
     if (!HARD.includes(mock.mode)) return go();
-    const b = await this.cdp('Fetch.getResponseBody', { requestId: p.requestId });
+    if (p.responseErrorReason || (p.responseStatusCode >= 300 && p.responseStatusCode < 400)) return go();
     try {
+      const b = await this.cdp('Fetch.getResponseBody', { requestId: p.requestId });
       return await reply(p.responseStatusCode ?? 200, harden(JSON.parse(b.base64Encoded ? Buffer.from(b.body, 'base64').toString() : b.body), mock.mode, { rows: mock.rows, graphql: ops.length > 0 }));
     } catch {
       return go();
@@ -285,12 +297,16 @@ export class Tab extends EventEmitter {
 
   async settle(timeout = 20_000, { fresh = false, still = 150 } = {}) {
     const start = Date.now();
+    const where = this.wc.getURL().split(/[?#]/)[0];
     let s = {};
     while (Date.now() - start < timeout) {
       s = await this.call('status').catch(() => ({}));
       const netQuiet = [...this.inflight].every((id) => this.stuck.has(id)) && Date.now() - this.lastNet > (fresh ? 600 : 250);
       const drawn = !fresh || (Date.now() - start > 600 && s.controls > 0) || (Date.now() - start > 1500 && s.quietMs > 1000) || Date.now() - start > 6000;
-      if (s.ready && drawn && !s.busy && (!s.moving || Date.now() - start > 5000) && netQuiet && !this.wc.isLoadingMainFrame() && (s.quietMs > still || Date.now() - start > 3000)) return { settled: true, ms: Date.now() - start };
+      if (s.ready && drawn && !s.busy && (!s.moving || Date.now() - start > (this.restless === where ? 700 : 5000)) && netQuiet && !this.wc.isLoadingMainFrame() && (s.quietMs > still || Date.now() - start > 3000)) {
+        if (s.moving) this.restless = where;
+        return { settled: true, ms: Date.now() - start };
+      }
       await sleep(30);
     }
     for (const id of this.inflight) this.stuck.add(id);
@@ -546,10 +562,20 @@ export class Tab extends EventEmitter {
     }
   }
 
-  async reload() {
+  async reload(url) {
     const started = new Promise((r) => this.wc.once('did-start-loading', r));
-    this.wc.reload();
+    const now = this.wc.getURL();
+    if (url && url.split('#')[0] !== now.split('#')[0]) this.wc.loadURL(url).catch(() => {});
+    else {
+      if (url && url !== now) await this.wc.loadURL(url).catch(() => {});
+      this.wc.reload();
+    }
     await Promise.race([started, sleep(1000)]);
+  }
+
+  async lasting(s) {
+    const typing = s.do === 'fill' || s.do === 'type';
+    return this.call('lasting', { target: s.target, to: s.to, typing }).catch(() => (typing ? { unsure: true } : {}));
   }
 
   async perform(steps, timeout) {
@@ -557,8 +583,13 @@ export class Tab extends EventEmitter {
     for (const [i, s] of steps.entries()) {
       try {
         this.answer = s.dialog ? { accept: s.dialog === 'accept', text: s.dialog_text } : null;
-        const kept = await this.call('lasting', { target: s.target, to: s.to, typing: s.do === 'fill' || s.do === 'type' }).catch(() => ({}));
+        const typing = s.do === 'fill' || s.do === 'type';
+        let kept = await this.lasting(s);
         const r = await this.step(s, timeout);
+        if (typing && !kept.secret) {
+          const after = await this.lasting(s);
+          if (kept.unsure || after.secret) kept = after;
+        }
         await sleep(60);
         const st = await this.settle(timeout, { fresh: s.do === 'reload' || s.do === 'back', still: i < steps.length - 1 && ['fill', 'type', 'select', 'hover'].includes(s.do) ? 60 : 150 });
         await this.showCursor();
@@ -711,6 +742,7 @@ export class Tab extends EventEmitter {
     const { themeKey = 'theme', themeValue } = projectOf(this.wc.getURL());
     await this.cdp('Runtime.evaluate', { expression: `localStorage.setItem(${JSON.stringify(themeKey)}, ${JSON.stringify(themeValue?.(theme) ?? theme)})` });
     await this.media({ 'prefers-color-scheme': theme });
+    this.themed = new URL(this.wc.getURL()).origin;
     await this.reload();
     return this.settle(undefined, { fresh: true });
   }

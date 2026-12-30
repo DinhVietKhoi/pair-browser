@@ -4,7 +4,7 @@ const words = (name) => name.replace(/([a-z\d])([A-Z])/g, '$1_$2');
 export const aboutUser = (name) => PRIVATE.test(words(name));
 
 const FIXED = /^(id|_id|uuid|slug|code|type|status|state|kind|role|locale|currency|cursor|__typename)$|(_id|Id|_at|At|_url|Url|_type|Type|_status|Status|_code|Code)$/;
-const TOKEN = /^([\w-]*\d[\w-]*|[A-Z][A-Z\d_]+|[a-z]+(_[a-z\d]+)+|#[\da-f]{3,8}|https?:\/\/\S+|[^\s@]+@[^\s@]+|\d{4}-\d\d-\d\d.*|data:.*)$/;
+const TOKEN = /^([a-z]+|[\w-]*\d[\w-]*|[A-Z][A-Z\d_]+|[a-z]+(_[a-z\d]+)+|#[\da-f]{3,8}|https?:\/\/\S+|[^\s@]+@[^\s@]+|\d{4}-\d\d-\d\d.*|data:.*)$/;
 const TAIL = ' Nguyễn Thị Hoàng Phương Uyên và Cộng sự Trách nhiệm Hữu hạn Một thành viên with a very long name that does not end where a designer hoped it would';
 const COUNT = /count|total/i;
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
