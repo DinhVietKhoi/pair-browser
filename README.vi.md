@@ -1,50 +1,109 @@
 <div align="center">
 
-<img src="assets/icon.png" width="104" alt="">
+<a href="https://github.com/DinhVietKhoi/pair-browser/releases/latest"><img src="assets/readme/banner-vi.png" width="100%" alt="Pair Browser. Chỉ vào chỗ lỗi. AI sửa cho bạn."></a>
 
-# Pair Browser
+<br><br>
 
-### Chỉ vào chỗ lỗi. Agent sửa cho bạn.
+[![macOS](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-macOS-5B3DF5?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/latest) [![Windows](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-Windows-B84E2E?style=for-the-badge)](https://github.com/DinhVietKhoi/pair-browser/releases/latest) [![Linux](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-Linux-0F7A4B?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/latest)
 
-Trình duyệt cho bạn và coding agent của bạn. Dùng được với Claude Code, Codex, Gemini CLI, VS Code và mọi agent hỗ trợ MCP.
-
-**macOS · Windows · Linux · mã nguồn mở**
-
-[**Cài đặt**](#cài-đặt) · [Kết nối agent](#kết-nối-agent) · [English](README.md)
+[![Version](https://img.shields.io/github/v/release/DinhVietKhoi/pair-browser?color=5B3DF5&label=version)](https://github.com/DinhVietKhoi/pair-browser/releases/latest) [![License](https://img.shields.io/badge/license-MIT-C13584)](LICENSE) · [English](README.md)
 
 </div>
 
-![Trang giỏ hàng có nút thanh toán lòi ra khỏi khung. Bên phải hiện đúng tên component CheckoutButton và ghi chú nhờ căn lại.](assets/demo.png)
+**Đừng ngồi tả cái nút cho AI nữa.** Bấm thẳng vào nút bị lỗi. AI nhận được React component, đúng file, đúng dòng, style và ảnh chụp. Bạn dán một lần, nó sửa code, còn bạn ngồi xem nó tự kiểm lại.
 
-Bạn biết nút nào đang lỗi, còn agent thì không. Thế là bạn gõ *"cái nút xanh, góc dưới bên phải, không phải, cái kia cơ"*, dán thêm tấm ảnh, rồi ngồi nhìn nó sửa nhầm file.
+<div align="center">
 
-**Ở đây bạn chỉ cần bấm vào nó:**
+<img src="assets/readme/demo-vi.gif" width="100%" alt="Nút thanh toán lòi ra khỏi khung. Bấm vào nút, bảng bên phải hiện CheckoutButton và src/CheckoutButton.jsx dòng 3, viết ghi chú, rồi nút về đúng chỗ trong tab của AI.">
 
-1. **Bấm** vào nút bị lệch.
-2. **Viết** "căn lại cái này".
-3. **Dán** cho agent. Nó nhận được React component, style và ảnh chụp. Nếu dùng Vite và React 19 thì có luôn đúng file, đúng dòng.
+<sub>App thật, chạy trên một trang bán hàng mẫu. Phần sửa code được dựng sẵn cho ngắn.</sub>
 
-Sau đó nó sửa code rồi tự kiểm lại trong tab riêng, còn bạn ngồi xem con trỏ của nó chạy.
+</div>
 
-## Vì sao bạn sẽ thích
+Dùng được với **Claude Code · Codex · Gemini CLI · VS Code · Cursor** và mọi agent có hỗ trợ MCP. Miễn phí, mã nguồn mở.
 
-| Bây giờ | Với Pair Browser |
-|---|---|
-| Tả giao diện bằng chữ | Bấm vào là xong. Agent có component, style và ảnh |
-| "Nó đang làm gì trong đó vậy?" | Agent có con trỏ riêng, gắn tên. Xem nó di chuyển, bấm, gõ |
-| Đăng xuất, vào admin, lại đăng xuất | Admin bên trái, khách bên phải, cả hai cùng đăng nhập |
-| Gom lỗi từ ba tab DevTools | Mục **Lỗi** gom sẵn. Một nút gửi hết |
-| `localhost:3000` là nhánh nào? | Nhánh git hiện ngay trên thanh địa chỉ |
-| Các agent đá nhau ra khỏi tài khoản | Mỗi tài khoản test có cookie riêng |
-| "Nó vừa mở production à?" | Agent chỉ mở được trang bạn cho phép |
-| Token lọt vào đoạn chat | JWT và trường token bị che trước khi agent thấy |
-| Mỗi cú click agent lại phải đọc lại trang | Một lệnh chạy cả chuỗi bước, chỉ trả về phần thay đổi |
+<table>
+<tr><td width="50%"><img src="assets/readme/ctx-vi.png" width="100%" alt="Một cú bấm lấy được component, file và dòng, kích thước, màu, nhánh và ghi chú"></td><td width="50%"><img src="assets/readme/grid-vi.png" width="100%" alt="Bên trái là giỏ hàng của khách, bên phải là đơn hàng của Admin"></td></tr>
+<tr><td width="50%"><img src="assets/readme/watch-vi.png" width="100%" alt="Con trỏ mang tên Claude trên nút thanh toán"></td><td width="50%"><img src="assets/readme/chk-vi.png" width="100%" alt="Lệnh check tìm ra chữ quá nhạt và chỉ đúng src/App.jsx dòng 5"></td></tr>
+</table>
 
-**Dùng cả ngày cũng được.** Có sẵn chặn quảng cáo (cả YouTube), lưu mật khẩu, lấy bookmark từ trình duyệt cũ, hình trong hình và tab tự ngủ. Qua bốn vòng [đo RAM](#ram), vòng nào nó cũng tốn ít hơn Brave.
+## Bắt đầu trong ba phút
 
-Nó không cài được extension và không xem được Netflix. Đọc [những gì nó không làm](#những-gì-nó-không-làm) trước khi chuyển hẳn.
+1. **[Tải về](https://github.com/DinhVietKhoi/pair-browser/releases/latest)** rồi mở lên. Lần mở đầu bị chặn một lần, xem [Cài đặt](#cài-đặt).
+2. Vào **Cài đặt > Agent**, bấm **Copy tin nhắn** rồi dán cho AI. Nó tự kết nối.
+3. Chạy dev server, bấm **⌘⇧E** (Ctrl+Shift+E) rồi bấm vào chỗ bị sai.
 
-## Cho lập trình web
+## So với những thứ bạn đang dùng
+
+### Khi làm việc với AI
+
+| | **Pair Browser** | [Playwright MCP](https://github.com/microsoft/playwright-mcp) | [Chrome DevTools MCP](https://github.com/ChromeDevTools/chrome-devtools-mcp) |
+|---|:---:|:---:|:---:|
+| Chỉ cho AI thấy chỗ sai | ✅ bấm ngay trên trang | ✅ vẽ lên ảnh chụp | ✅ ghi chú trong DevTools |
+| Bấm là ra React component, file và dòng | ✅ ¹ | ➖ | ➖ |
+| Soi sáng, tối, máy tính, điện thoại trong một lệnh | ✅ | 🔧 làm từng bước | 🔧 làm từng bước |
+| Tự thử trang với dữ liệu rỗng, rất dài, bị lỗi | ✅ | 🔧 tự viết mock | 🔧 tự viết mock |
+| Mặc định chỉ vào localhost, chặn cả chuyển hướng | ✅ | ❌ ² | 🔧 phải bật |
+| Tự đăng nhập lại tài khoản test, có mã 2FA | ✅ | 🔧 lưu sẵn phiên | ➖ |
+| Tự che token, không cần khai danh sách | ✅ | 🔧 phải khai trước | 🔧 phải bật, chỉ header |
+| Chạy bộ test Playwright có sẵn, không sửa gì | ✅ Chromium | ➖ | ➖ |
+| Firefox và WebKit | ❌ | ✅ | ❌ |
+| Quay video | ❌ | ✅ | ✅ |
+| Đo hiệu năng, chụp bộ nhớ | ❌ | ➖ | ✅ |
+
+<sub>✅ có · 🔧 làm được nhưng phải cài đặt hoặc thêm bước · ❌ không · ➖ tài liệu của họ không nhắc tới. Đọc ngày 30/12/2026, tài liệu Playwright MCP 0.0.88 và Chrome DevTools MCP 1.17.0.</sub><br>
+<sub>¹ Cần Vite và React 19 ở chế độ development. Nơi khác vẫn có phần tử, style và ảnh.</sub><br>
+<sub>² Tài liệu của họ ghi danh sách cho phép không phải lớp bảo mật và không tác dụng với chuyển hướng.</sub>
+
+### Khi dùng hằng ngày
+
+| | **Pair Browser** | Chrome | Brave | Cốc Cốc |
+|---|:---:|:---:|:---:|:---:|
+| Bấm vào phần tử, ra dòng code cho AI | ✅ | ❌ | ❌ | ❌ |
+| Nhánh git trên thanh địa chỉ | ✅ | ❌ | ❌ | ❌ |
+| Hai tài khoản của một trang trong một cửa sổ | ✅ | ❌ | ✅ | ➖ |
+| Số trang xem cạnh nhau | **9** | 2 | 2 | ➖ |
+| Chặn quảng cáo, cả YouTube | ✅ | ❌ | ✅ | ✅ |
+| RAM khi mở sáu tab ³ | **807 MB** | 1.451 MB | 957 MB | 1.791 MB |
+| Extension | ❌ | ✅ | ✅ | ✅ |
+| Netflix, Spotify | ❌ | ✅ | ✅ | ✅ |
+| App điện thoại | ❌ | ✅ | ✅ | ✅ |
+
+<sub>➖ không thấy nhắc tới trên trang chính thức.</sub><br>
+<sub>³ Vòng 1 trong 4, vòng duy nhất đo đủ bốn trình duyệt. Vòng nào Pair cũng tốn ít hơn Brave. Đủ số liệu ở mục **RAM** bên dưới.</sub>
+
+<img src="assets/readme/ram-vi.png" width="100%" alt="RAM khi mở sáu tab, tính bằng MB: Pair 388 lúc tab ngủ, 807 lúc chạy, Brave 957, Chrome 1.451, Cốc Cốc 1.791">
+
+Cần xem Netflix hay dùng extension? Cứ giữ trình duyệt cũ cho mấy việc đó, còn làm việc thì mở Pair.
+
+## Cài đặt
+
+Tải file cho máy của bạn ở mục [Releases](https://github.com/DinhVietKhoi/pair-browser/releases): `.dmg` cho macOS, `.exe` cho Windows, `.AppImage` hoặc `.deb` cho Linux.
+
+Bản cài chưa ký với Apple và Microsoft nên lần đầu mở sẽ bị chặn. Chỉ phải làm một lần, các bản sau cập nhật ngay trong app.
+
+- **macOS báo "Apple could not verify…"**: vào **System Settings > Privacy & Security**, kéo xuống mục Security, bấm **Open Anyway**.
+- **macOS báo "is damaged"**: bấm Cancel, rồi chạy `xattr -dr com.apple.quarantine "/Applications/Pair Browser.app"` trong terminal. Lệnh này gỡ dấu "tải từ internet".
+- **Windows SmartScreen**: bấm **More info** rồi **Run anyway**.
+- **macOS hỏi quyền đọc Desktop hay Documents**: chỉ hỏi sau khi bạn bấm **Hiện tên nhánh** hoặc mở kết quả test, vì project nằm trong thư mục đó. Cập nhật xong sẽ hỏi lại vì app chưa ký.
+- **Linux AppImage**: `chmod +x` file đó rồi mở.
+
+Chạy từ mã nguồn (Node 22 trở lên): `npm install` rồi `npm start`.
+
+## Những gì nó không làm
+
+- Không có extension, passkey, và không xem được video DRM (Netflix, Spotify).
+- Danh sách trang nguy hiểm nhỏ hơn Google Safe Browsing mà Chrome dùng.
+- Cập nhật chờ bạn bấm: app hiện nút **Update**, tự tải bản mới, kiểm tra file rồi mở lại. Nên bấm sớm, vì bản vá bảo mật của Chromium chỉ có trong bản mới. Riêng bản `.deb` thì mở trang tải. App hỏi GitHub 2 lần mỗi ngày, tắt bằng `checkUpdates: false`.
+- Bản Windows chưa được chạy thử bằng tay.
+- `file:line` cần Vite dev server ở localhost và React 19 chế độ development. Nơi khác vẫn có phần tử, style và ảnh.
+- Không tự đẩy tin nhắn vào agent được. Nút Send copy sẵn câu nhắn để bạn dán.
+- Không thay lần kiểm tra cuối trên browser mà người dùng thật đang xài.
+
+## Tất cả những gì nó làm được
+
+<details>
+<summary><b>Cho lập trình web</b></summary>
 
 - **Profile**: mở một trang bằng nhiều tài khoản cùng lúc, mỗi profile giữ đăng nhập riêng. Đặt tên và màu cho từng profile, xem profile đang dùng tài khoản Google nào, và chuyển qua lại: tab gom nhóm theo profile, nhóm đang dùng thì mở ra. Pair Browser chỉ hỏi Google tên và ảnh tài khoản khi profile đó đã đăng nhập Google.
 - **Lưới**: xem các tab cạnh nhau, mỗi trang 9 tab (⌘⇧G), hoặc một trang ở cỡ desktop, tablet, điện thoại.
@@ -56,7 +115,10 @@ Nó không cài được extension và không xem được Netflix. Đọc [nh�
 - **Vẽ lên ảnh chụp** (⌘⇧S): khung, mũi tên, số, che chỗ riêng tư, rồi gửi, copy hoặc lưu.
 - JSON hiện dạng cây.
 
-## Dùng hằng ngày
+</details>
+
+<details>
+<summary><b>Dùng hằng ngày</b></summary>
 
 - **Tiếng Việt và tiếng Anh**, theo ngôn ngữ của máy. Đổi trong **Cài đặt > Chung > Ngôn ngữ**.
 - **Công cụ** trên thanh công cụ gom lưới, chặn quảng cáo, hình trong hình, bảng bên phải và nhiều thứ khác, mỗi món có một dòng giải thích. Ghim món hay dùng thì icon của nó hiện sẵn trên thanh công cụ.
@@ -72,7 +134,10 @@ Nó không cài được extension và không xem được Netflix. Đọc [nh�
 - Kéo thả tab, tab private, lịch sử (⌘Y), file đã tải (⌘J), bookmark có thanh riêng dưới ô địa chỉ (⇧⌘B để ẩn hiện; nhập được từ Chrome, Brave, Cốc Cốc, Edge), tìm trong trang, picture in picture, chụp cả trang, lấy mã màu, xoá dữ liệu từng trang, hỏi quyền camera / micro / vị trí, pop-up chỉ mở khi bạn bấm.
 - Vào trang thường thì panel dev tự ẩn và app không ghi lại gì.
 
-## RAM
+</details>
+
+<details>
+<summary><b>RAM</b></summary>
 
 6 trang giống nhau, profile trắng, đo lần lượt từng browser trên Mac 16 GB, bốn vòng (`footprint` của macOS, cộng mọi process). Nội dung trang đổi giữa các vòng nên chỉ so trong cùng một cột.
 
@@ -95,31 +160,10 @@ Mở nhiều tab thì có **lưới nhẹ**: trang đang dùng thì chạy, các
 
 Tab ngủ thì không làm gì cho tới khi bạn bấm vào. Tab chat hay dashboard thì bấm chuột phải vào tab, chọn **Giữ chạy ở nền**.
 
-## Những gì nó không làm
+</details>
 
-- Không có extension, passkey, và không xem được video DRM (Netflix, Spotify).
-- Danh sách trang nguy hiểm nhỏ hơn Google Safe Browsing mà Chrome dùng.
-- Cập nhật chờ bạn bấm: app hiện nút **Update**, tự tải bản mới, kiểm tra file rồi mở lại. Nên bấm sớm, vì bản vá bảo mật của Chromium chỉ có trong bản mới. Riêng bản `.deb` thì mở trang tải. App hỏi GitHub 2 lần mỗi ngày, tắt bằng `checkUpdates: false`.
-- Bản Windows chưa được chạy thử bằng tay.
-- `file:line` cần Vite dev server ở localhost và React 19 chế độ development. Nơi khác vẫn có phần tử, style và ảnh.
-- Không tự đẩy tin nhắn vào agent được. Nút Send copy sẵn câu nhắn để bạn dán.
-- Không thay lần kiểm tra cuối trên browser mà người dùng thật đang xài.
-
-## Cài đặt
-
-Tải file cho máy của bạn ở mục [Releases](https://github.com/DinhVietKhoi/pair-browser/releases): `.dmg` cho macOS, `.exe` cho Windows, `.AppImage` hoặc `.deb` cho Linux.
-
-Bản cài chưa ký với Apple và Microsoft nên lần đầu mở sẽ bị chặn. Chỉ phải làm một lần, các bản sau cập nhật ngay trong app.
-
-- **macOS báo "Apple could not verify…"**: vào **System Settings > Privacy & Security**, kéo xuống mục Security, bấm **Open Anyway**.
-- **macOS báo "is damaged"**: bấm Cancel, rồi chạy `xattr -dr com.apple.quarantine "/Applications/Pair Browser.app"` trong terminal. Lệnh này gỡ dấu "tải từ internet".
-- **Windows SmartScreen**: bấm **More info** rồi **Run anyway**.
-- **macOS hỏi quyền đọc Desktop hay Documents**: chỉ hỏi sau khi bạn bấm **Hiện tên nhánh** hoặc mở kết quả test, vì project nằm trong thư mục đó. Cập nhật xong sẽ hỏi lại vì app chưa ký.
-- **Linux AppImage**: `chmod +x` file đó rồi mở.
-
-Chạy từ mã nguồn (Node 22 trở lên): `npm install` rồi `npm start`.
-
-## Kết nối agent
+<details>
+<summary><b>Kết nối agent</b></summary>
 
 Mở **Cài đặt > Agent** (⌘,), bấm **Copy tin nhắn** rồi dán vào chat của agent, nó tự kết nối. Muốn tự làm thì cũng ở trang đó có sẵn lệnh cho Claude Code, Codex, Gemini CLI, VS Code, và cấu hình cho Cursor hay agent khác chạy được MCP server trên máy.
 
@@ -129,7 +173,10 @@ Chỉ làm một lần. Từ đó:
 - App đang tắt thì agent tự mở ở lần gọi đầu tiên.
 - Agent nào cũng nhận cùng một bộ quy tắc làm việc qua MCP, bạn không phải tự viết. Agent nào bỏ qua thì bấm **Copy quy tắc** rồi dán vào `AGENTS.md` hoặc file rule của nó.
 
-## Cách dùng
+</details>
+
+<details>
+<summary><b>Cách dùng</b></summary>
 
 1. Bật dev server rồi chọn nó ở màn mở đầu.
 2. Bấm **⌘⇧E**, chọn phần tử, ghi cần đổi gì, bấm **Gửi**.
@@ -137,7 +184,10 @@ Chỉ làm một lần. Từ đó:
 
 Phím tắt, danh sách tool, bảo mật và cách tìm số dòng: xem [README tiếng Anh](README.md).
 
-## Test chạy nền
+</details>
+
+<details>
+<summary><b>Test chạy nền</b></summary>
 
 Thêm `--isolated` vào lệnh MCP thì mỗi phiên agent có một browser ẩn riêng, cookie trống, xong phiên là xoá. Nhiều agent test cùng lúc được. Thêm `--show` nếu muốn nhìn. `config.mjs` vẫn áp dụng, còn profile đã lưu và phiên đăng nhập thì không.
 
@@ -172,7 +222,10 @@ Trang là trang Playwright bình thường. Option chưa hỗ trợ (ví dụ qu
 
 Hai file này nằm trong thư mục dữ liệu của app sau lần mở đầu tiên: macOS `~/Library/Application Support/pair-browser`, Windows `%APPDATA%\pair-browser`, Linux `~/.config/pair-browser`.
 
-## Cấu hình
+</details>
+
+<details>
+<summary><b>Cấu hình</b></summary>
 
 Chưa cấu hình thì agent chỉ mở được localhost. Muốn cho thêm host, chặn production, đăng nhập bằng tài khoản test hay hiện tiến độ test thì copy [`config.example.mjs`](config.example.mjs) vào:
 
@@ -183,6 +236,12 @@ Chưa cấu hình thì agent chỉ mở được localhost. Muốn cho thêm hos
 `projects` khai cách đăng nhập riêng cho từng site, có cả mã 2FA. Hết phiên thì lần mở trang kế tiếp tự đăng nhập lại. Kịch bản lưu trong thư mục `flows` cạnh `config.mjs`, mỗi dự án một thư mục.
 
 File này chạy như code bên trong app, nên chỉ để code bạn tin. Nó nằm ngoài repo, nhờ vậy host và tài khoản của bạn không lọt vào git.
+
+</details>
+
+---
+
+Nếu nó giúp bạn khỏi phải gõ “không phải, nút kia cơ” một lần, cho xin một ⭐. Gặp lỗi thì [báo ở đây](https://github.com/DinhVietKhoi/pair-browser/issues).
 
 ## Giấy phép
 
