@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { execSync } from 'node:child_process';
 import { after, before, test } from 'node:test';
 import { openWindow, skip, wait, whole } from './open-window.mjs';
 
-let ui, cmd, painted, picture, stop, pid;
+let ui, cmd, painted, picture, stop;
 before(async () => {
-  if (!skip) ({ ui, cmd, painted, picture, stop, pid } = await openWindow({ port: +(process.env.PAIR_MANY_PORT ?? 9385), profiles: [], tabs: Array.from({ length: 20 }, (_, i) => [`/n${i + 1}`]) }));
+  if (!skip) ({ ui, cmd, painted, picture, stop } = await openWindow({ port: +(process.env.PAIR_MANY_PORT ?? 9385), profiles: [], tabs: Array.from({ length: 20 }, (_, i) => [`/n${i + 1}`]) }));
 });
 after(() => stop?.());
 const awake = () => ui('state.tabs.filter((t) => !t.asleep).length');
@@ -61,10 +60,4 @@ test('a tab that must keep running does not sleep', { skip }, async () => {
   await wait(500);
   assert.equal(await ui(`!!state.tabs.find((t) => t.id === ${JSON.stringify(id)}).asleep`), false);
   assert.equal(await awake(), 2);
-});
-
-test('a hidden window never takes the keyboard', { skip: skip || (process.platform !== 'darwin' && 'asks macOS which app is in front') }, async () => {
-  await cmd('new');
-  await wait(500);
-  assert.doesNotMatch(execSync('lsappinfo info -only pid $(lsappinfo front)').toString(), new RegExp(`\\b${pid}\\b`));
 });

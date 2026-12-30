@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createSecure } from 'node:https';
@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { chromium } from 'playwright-core';
@@ -114,6 +115,24 @@ test('confirm boxes are dismissed unless the step accepts', async () => {
   assert.equal(await a.read('said'), 'kept');
   await a.call('act', { steps: [{ do: 'click', target: '#ask', dialog: 'accept' }] });
   assert.equal(await a.read('said'), 'deleted');
+});
+
+test('a hidden browser shows nothing for a confirm box, a menu or full screen', { skip: process.platform !== 'darwin' && 'asks macOS which windows are on screen' }, async () => {
+  const look = `ObjC.import('CoreGraphics'); ObjC.import('Foundation'); let n = 0; const seen = []; const end = Date.now() + 4000;
+    while (Date.now() < end) { n++; for (const w of ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))) if (w.kCGWindowOwnerName === 'Electron' && w.kCGWindowAlpha > 0) seen.push(w.kCGWindowBounds.Width + 'x' + w.kCGWindowBounds.Height); delay(0.01); }
+    JSON.stringify({ n, seen: [...new Set(seen)] })`;
+  const looking = promisify(execFile)('osascript', ['-l', 'JavaScript', '-e', look]);
+  await sleep(700);
+  await a.call('evaluate', { script: `document.body.insertAdjacentHTML('beforeend', '<button id="wide" onclick="document.documentElement.requestFullscreen().then(() => (this.textContent = String(!!document.fullscreenElement)))">Wide</button>')` });
+  await a.call('act', { steps: [{ do: 'click', target: '#ask' }] });
+  const r = await a.call('act', { steps: [{ do: 'click', target: '#wide' }] });
+  assert.ok(r.json().ok, r.text);
+  await sleep(500);
+  assert.equal(await a.read('wide'), 'true');
+  await a.call('evaluate', { script: 'document.exitFullscreen()' });
+  const { n, seen } = JSON.parse((await looking).stdout);
+  assert.ok(n > 20, `looked ${n} times`);
+  assert.deepEqual(seen, []);
 });
 
 test('REST mocks, offline and measuring', async () => {

@@ -40,7 +40,7 @@ const MAC = process.platform === 'darwin';
 const QUIET = MAC && ['1', 'away'].includes(process.env.PAIR_HIDDEN);
 const silence = (win) => {
   win.setOpacity(0);
-  for (const name of ['show', 'focus', 'moveTop', 'restore']) win[name] = () => {};
+  for (const name of ['show', 'focus', 'moveTop', 'restore', 'setFullScreen']) win[name] = () => {};
 };
 if (QUIET) {
   app.setActivationPolicy('prohibited');
@@ -54,6 +54,7 @@ if (QUIET) {
   };
   dialog.showMessageBoxSync = (...args) => args.at(-1).cancelId ?? 0;
   dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+  Menu.prototype.popup = () => {};
 }
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const UI = fileURLToPath(new URL('../ui/', import.meta.url));

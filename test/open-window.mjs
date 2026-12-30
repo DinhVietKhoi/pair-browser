@@ -107,6 +107,6 @@ export async function openWindow({ port, profiles, tabs, settings = {}, body = '
     }
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   };
-  return { ui, main, cmd, onWindow, picture, painted, isPage, base, home, stop, pid: app.pid };
+  return { ui, main, cmd, onWindow, picture, painted, isPage, base, home, stop };
 }
 export const whole = (parts, n) => assert.ok(parts.length === n && parts.every((p) => p > 90), `painted percent of each page: ${parts.join(', ')}`);

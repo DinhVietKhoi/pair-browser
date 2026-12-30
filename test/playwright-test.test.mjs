@@ -60,6 +60,7 @@ test('a second context, and a blank page like axe opens', async ({ page, browser
   const other = await (await browser.newContext({ colorScheme: 'dark' })).newPage();
   await other.goto('/');
   await expect(other).toHaveURL('/');
+  await other.context().close();
   const blank = await page.context().newPage();
   expect(await blank.evaluate('1 + 1')).toBe(2);
   await blank.close();
@@ -245,7 +246,8 @@ test('playwright test of another project runs in Pair without changes to it', as
   assert.equal(got[broken[0]].status, 'failed');
   assert.match(got[broken[0]].error.message, /Bye/);
   assert.equal(got[broken[1]].status, 'timedOut');
-  assert.equal(got[broken[0]].attachments.filter((a) => a.name === 'screenshot' && existsSync(a.path)).length, 1);
+  const shots = got[broken[0]].attachments.filter((a) => a.name === 'screenshot' && existsSync(a.path));
+  assert.equal(shots.length, 1, JSON.stringify(shots.map((x) => [x.path, readFileSync(x.path).length])));
   assert.equal(code, 1);
   assert.deepEqual(readdirSync(project).sort(), before);
 });

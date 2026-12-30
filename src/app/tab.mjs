@@ -61,7 +61,7 @@ export class Tab extends EventEmitter {
     this.mocks = [];
     this.byId = new Map();
     this.sessions = new Map();
-    this.view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, backgroundThrottling: !owner && !forScript } });
+    this.view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, backgroundThrottling: !owner && !forScript, disableHtmlFullscreenWindowResize: ['1', 'away'].includes(process.env.PAIR_HIDDEN) } });
     this.wc = this.view.webContents;
     this.ready = this.attach();
     for (const e of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) this.wc.on(e, () => this.emit('change'));
