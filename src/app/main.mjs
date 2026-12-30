@@ -3,14 +3,17 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { app, BaseWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, session, shell } from 'electron';
 import { appendFileSync, copyFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEndpoint, HOME, LAUNCH } from '../shared-paths.mjs';
 import { createAdblock } from './adblock.mjs';
 import { startBridge } from './bridge.mjs';
-import { config, DOWNLOADS, ISOLATED, SHOTS, useDownloads } from './config.mjs';
+import { placeOf, runCheck, STATES } from './check.mjs';
+import { config, DOWNLOADS, FLOWS, ISOLATED, projectNamed, projectOf, SHOTS, useDownloads } from './config.mjs';
 import { addBookmarks, clearHistory, contextMenu, handleDownloads, isBookmarked, lastSession, alreadyMayUse, dropBookmark, dropSet, listSets, saveSet, forget, keepIcon, listBookmarks, listDownloads, listHistory, mayUse, recent, store, suggest, toggleBookmark, visited } from './daily.mjs';
-import { compare } from './compare.mjs';
+import { compare, compareRoles } from './compare.mjs';
+import { filled, flowStore, stepText, variablesOf, withoutSecretValues } from './flows.mjs';
 import { calc, cleanUrl, ENGINES, searchUrl, siteSearch } from './find.mjs';
 import { createSync } from './sync.mjs';
 import { createGuard } from './guard.mjs';
@@ -25,6 +28,8 @@ import { hasReact, openReact } from './react.mjs';
 import { createUpdater } from './update.mjs';
 import { dropStorage, readStorage, writeStorage } from './storage.mjs';
 import { pathOf, Tab } from './tab.mjs';
+import { totp } from './totp.mjs';
+import { writeReport } from './report.mjs';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
 if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -774,7 +779,7 @@ function pushHere() {
         speed: tab?.speed ?? null,
         floating: !!tab?.floating,
         environments: environments(),
-        canSignIn: !!config.login,
+        canSignIn: !!config.login || Object.values(config.projects ?? {}).some((p) => p.login),
         connected: !!settings.get().connected,
         update: updater.state(),
         agents: [...new Set([...live.values()].map((a) => a.name))],
@@ -1071,12 +1076,13 @@ const commands = {
   signInAs: async ({ account }) => {
     const here = tabs.get(W.active);
     const base = here && isDev(here) && !blank(here) ? new URL(here.wc.getURL()).origin : config.defaultBase;
-    if (!config.login || !base) return { error: L('config.mjs has no login function.') };
+    const project = projectOf(base);
+    if (!project.login || !base) return { error: L('config.mjs has no login function.') };
     if (!goodAccount(account.trim())) return { error: L('That is not an account name.') };
     const partition = `persist:me-${account.trim().toLowerCase()}@@${new URL(base).host}`;
     const tab = newTab({ partition, label: account.trim() });
     try {
-      await signIn(tab, partition, account.trim(), base, here && !blank(here) ? new URL(here.wc.getURL()).pathname : '/');
+      await signIn(tab, { partition, account: account.trim(), base, project, path: here && !blank(here) ? new URL(here.wc.getURL()).pathname : '/' });
     } catch (e) {
       return { error: e.message };
     }
@@ -1320,7 +1326,7 @@ const commands = {
   theme: async () => {
     const tab = tabs.get(W.active);
     if (!tab) return;
-    const now = await tab.cdp('Runtime.evaluate', { expression: `localStorage.getItem(${JSON.stringify(config.themeKey ?? 'theme')})`, returnByValue: true });
+    const now = await tab.cdp('Runtime.evaluate', { expression: `localStorage.getItem(${JSON.stringify(projectOf(tab.wc.getURL()).themeKey ?? 'theme')})`, returnByValue: true });
     await tab.setTheme(now.result.value === 'dark' ? 'light' : 'dark');
   },
   pick,
@@ -1487,9 +1493,9 @@ function installMcp() {
   return setups(command, script, process.platform === 'win32');
 }
 
-function signIn(tab, partition, account, base, path) {
+function signIn(tab, { partition, account, base, path, project }) {
   const url = new URL(path, base).href;
-  return config.login({
+  return project.login({
     account,
     base,
     url,
@@ -1500,9 +1506,49 @@ function signIn(tab, partition, account, base, path) {
       prepare(`persist:${id}`, true);
       return session.fromPartition(`persist:${id}`).fetch(input, { credentials: 'include', ...init });
     },
-    devServer
+    devServer,
+    totp: (source = project.totp) => totp(typeof source === 'function' ? source(account) : source),
+    act: async (steps) => {
+      const { failed } = await tab.perform(steps);
+      if (failed) throw new Error(`sign-in step ${failed.step} (${failed.do}): ${failed.error}`);
+    }
   });
 }
+
+const signedOut = (url, project) => {
+  if (typeof project.signedOut === 'function') return !!project.signedOut(url);
+  const path = new URL(url).pathname;
+  return project.signedOut instanceof RegExp ? path.search(project.signedOut) >= 0 : /\/(log-?in|sign-?in)\b/i.test(path);
+};
+async function signInAgain(tab, url) {
+  const s = tab.signedAs;
+  if (!s || !/^https?:/.test(url) || new URL(url).origin !== new URL(s.base).origin || signedOut(url, s.project) || !signedOut(tab.wc.getURL(), s.project)) return null;
+  tab.signingIn = true;
+  try {
+    await signIn(tab, { ...s, path: url });
+  } finally {
+    tab.signingIn = false;
+    tab.done = { start: tab.wc.getURL(), steps: [] };
+  }
+  if (signedOut(tab.wc.getURL(), s.project)) throw new Error(`the session of ${s.account} ended and signing in again did not work`);
+  check(tab.wc.getURL());
+  return 'the session had ended, signed in again';
+}
+async function visit(tab, url) {
+  const r = await tab.open(url);
+  const note = await signInAgain(tab, url);
+  return note ? { ...(await tab.open(url)), note } : r;
+}
+
+function keepResult(client, r) {
+  client.results ??= new Map();
+  client.results.delete(r.name);
+  client.results.set(r.name, r);
+  if (client.results.size > 200) client.results.delete(client.results.keys().next().value);
+}
+const stampDir = (kind) => join(SHOTS, `${kind}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+const projectFor = (tab, base) => projectOf(base ?? tab?.wc.getURL() ?? config.defaultBase);
+const flows = flowStore(FLOWS);
 
 const tools = {
   session(client, { title, helper, status, since }) {
@@ -1518,8 +1564,9 @@ const tools = {
     push();
     return {};
   },
-  async login_as(client, { account, base = config.defaultBase, path = '/' }) {
-    if (!config.login) throw new Error('config.mjs has no login function');
+  async login_as(client, { account, project: named, base = named ? projectNamed(named).base : config.defaultBase, path = '/' }) {
+    const project = base ? { ...projectOf(base), ...(named && { ...projectNamed(named), name: named }) } : config;
+    if (!project.login) throw new Error('config.mjs has no login function');
     if (!base) throw new Error('pass base, or set defaultBase in config.mjs');
     check(new URL(path, base).href);
     if (!goodAccount(account)) throw new Error('account may only hold letters, digits, spaces and _ . @ + -');
@@ -1529,7 +1576,10 @@ const tools = {
     const tab = current ?? agentTab(client, { partition, label: account });
     try {
       tab.signingIn = true;
-      const result = await signIn(tab, partition, account, base, path);
+      const signedAs = { partition, account, base, path, project };
+      const result = await signIn(tab, signedAs);
+      tab.signedAs = signedAs;
+      tab.done = { start: tab.wc.getURL(), steps: [] };
       tab.signingIn = false;
       check(tab.wc.getURL());
       return { login: result?.reused ? 'reused session' : 'signed in', ...(await view(tab)) };
@@ -1544,8 +1594,8 @@ const tools = {
     const full = current && url.startsWith('/') ? new URL(url, current.wc.getURL()).href : url;
     check(full);
     const tab = !current || fresh ? agentTab(client, { partition: current?.partition ?? `agent-${client.id}`, label: current?.label ?? 'not signed in' }) : current;
-    const r = await tab.open(full);
-    return { ...(await view(tab, r)), requests: tab.happened(r.mark), mark: r.mark };
+    const r = await visit(tab, full);
+    return { ...(r.note && { session: r.note }), ...(await view(tab, r)), requests: tab.happened(r.mark), mark: r.mark };
   },
   async snapshot(client, { tab, root, max_chars: maxChars, max_rows: maxRows }) {
     const t = readable(client, tab);
@@ -1556,7 +1606,11 @@ const tools = {
   async act(client, { tab, steps, timeout }) {
     const t = writable(client, tab);
     const before = new Set(mine(client));
+    const from = t.wc.getURL();
     const result = await t.act(steps, { timeout });
+    const leaving = steps.some((s) => /log ?-?out|sign ?-?out|đăng xuất/i.test(JSON.stringify(s.target ?? '')));
+    const again = leaving ? null : await signInAgain(t, from);
+    if (again) result.session = `${again}, now at the page where these steps began. Repeat them if they did not finish`;
     const opened = mine(client).filter((x) => !before.has(x));
     return { ...result, ...(opened.length && { opened_tabs: opened.map((x) => ({ tab: x.id, url: x.wc.getURL() })) }) };
   },
@@ -1570,11 +1624,105 @@ const tools = {
     const list = readable(client, tab).listRequests({ since, operation, body, all });
     return { total: list.length, requests: list.slice(-limit) };
   },
+  async check(client, { url, tab: id, themes, widths = [1440, 390], data, name }) {
+    const current = id ? writable(client, id) : mine(client).at(-1);
+    const full = url && (current && url.startsWith('/') ? new URL(url, current.wc.getURL()).href : url);
+    if (!full && (!current || blank(current) || current.failed)) throw new Error('pass a url, or open a page first');
+    check(full ?? current.wc.getURL());
+    const t = current ?? agentTab(client, { partition: `agent-${client.id}`, label: 'not signed in' });
+    const began = Date.now();
+    const wanted = themes ?? (full ? ['light', 'dark'] : null);
+    const address = full ?? t.wc.getURL();
+    const { themeKey = 'theme' } = projectOf(address);
+    const key = JSON.stringify(themeKey);
+    let kept;
+    let opened = false;
+    const load = async (theme) => {
+      let r;
+      if (full && !opened) r = await visit(t, full);
+      opened = true;
+      if (!theme) return r;
+      kept ??= { value: (await t.evaluate(`localStorage.getItem(${key})`)).value, scheme: t.features?.['prefers-color-scheme'] };
+      const mark = r && r.note ? t.mark() : (r?.mark ?? t.mark());
+      if (r && kept.value === null && theme === 'light' && !t.features?.['prefers-color-scheme']) {
+        await t.media({ 'prefers-color-scheme': theme });
+        await t.evaluate(`localStorage.setItem(${key}, ${JSON.stringify(theme)})`);
+        const looks = (await t.inAudit('find')).background;
+        if (/^#[c-f]/i.test(looks)) return { ...r, mark, ...(await t.settle(3000)) };
+      }
+      return { mark, ...(await t.setTheme(theme)), ...(r?.note && { note: r.note }) };
+    };
+    const restore = wanted && (async () => {
+      if (!kept) return;
+      await t.evaluate(kept.value === null ? `localStorage.removeItem(${key})` : `localStorage.setItem(${key}, ${JSON.stringify(kept.value)})`);
+      await t.media({ 'prefers-color-scheme': kept.scheme ?? '' });
+      await t.reload();
+      await t.settle(undefined, { fresh: true });
+    });
+    const states = data === true ? STATES : data;
+    const r = await runCheck(t, { load, wanted: full, themes: wanted, widths, data: states, dir: stampDir('check'), restore });
+    check(t.wc.getURL());
+    const { pathname, host } = new URL(address);
+    const title = name ?? `${host}${pathname}`;
+    keepResult(client, { name: title, ok: r.ok, about: r.lines[0], items: r.all, pictures: r.pictures });
+    return { report: [`${pathname}: ${r.lines[0]}, ${((Date.now() - began) / 1000).toFixed(1)} s`, ...r.lines.slice(1)].join('\n') };
+  },
+  async save_flow(client, { name, tab: id, start, steps }) {
+    const t = writable(client, id);
+    const from = start ? new URL(start, t.wc.getURL()).href : t.done?.start;
+    const list = steps ? await Promise.all(steps.map(async (s) => ({ ...s, ...(await t.call('lasting', { target: s.target, to: s.to, typing: s.do === 'fill' || s.do === 'type' }).catch(() => ({}))) }))) : t.done?.steps;
+    if (!from || !list?.length) throw new Error('nothing to save: open a page and act on it first, or pass start and steps');
+    if (JSON.stringify(list).match(/"(?:target|to)":(?:"e\d+"|\{"ref")/)) throw new Error('a step uses a ref that is gone from the page: give that target as role + name, label or css');
+    check(from);
+    const at = new URL(withoutSecrets(from));
+    const project = projectFor(t, from).name;
+    const flow = { start: at.pathname + at.search + at.hash, base: at.origin, steps: withoutSecretValues(list) };
+    await flows.save(project, name, flow);
+    const vars = variablesOf(flow);
+    return { report: `saved "${name}" for ${project}: starts at ${flow.start}, ${flow.steps.length} steps${vars.length ? `, vars: ${vars.join(', ')}` : ''}` };
+  },
+  async run_flow(client, { name, vars, base, tab: id }) {
+    const current = id ? writable(client, id) : mine(client).at(-1);
+    const project = projectFor(current && !blank(current) ? current : null, base).name;
+    if (!name) {
+      const list = await flows.all(project);
+      return { report: list.length ? list.map((f) => `${f.name}: ${f.steps.length} steps from ${f.start}${variablesOf(f).length ? `, vars: ${variablesOf(f).join(', ')}` : ''}`).join('\n') : `no flow is saved for ${project}` };
+    }
+    const flow = await flows.read(project, name);
+    const { start, steps } = filled(flow, vars);
+    const url = new URL(start, base ?? (current && /^https?:/.test(current.wc.getURL()) ? current.wc.getURL() : flow.base)).href;
+    check(url);
+    const t = current ?? agentTab(client, { partition: `agent-${client.id}`, label: 'not signed in' });
+    const began = Date.now();
+    const visited = await visit(t, url);
+    const { done, failed } = await t.perform(steps);
+    check(t.wc.getURL());
+    const took = `${((Date.now() - began) / 1000).toFixed(1)} s`;
+    const errors = [...new Set(t.errors.filter((e) => e.seq > visited.mark).map((e) => `${e.kind}: ${e.text.split('\n')[0].slice(0, 200)}`))].slice(0, 4);
+    const lines = [failed ? `"${name}" failed at step ${failed.step} of ${steps.length}, ${took}` : `"${name}" passed, ${steps.length} steps, ${took}`];
+    if (visited.note) lines.push(`note: ${visited.note}`);
+    const shot = await t.shot({ path: join(stampDir('flow'), 'page.png') }).catch(() => null);
+    if (failed) lines.push(`${stepText(flow.steps[failed.step - 1])}: ${failed.error}`, `at ${t.wc.getURL()}`);
+    else for (const d of done.filter((x) => x.read !== undefined)) lines.push(`step ${d.step} read: ${d.read.slice(0, 300)}`);
+    lines.push(...errors.map((e) => `- ${e}`));
+    if (failed && shot) lines.push(`screenshot: ${shot}`);
+    keepResult(client, { name, ok: !failed, about: lines[0], items: lines.slice(1).filter((l) => !l.startsWith('screenshot')).map((text) => ({ text })), pictures: shot ? [{ label: name, path: shot }] : [] });
+    return { report: lines.join('\n') };
+  },
+  async report(client, { title }) {
+    const results = [...(client.results?.values() ?? [])];
+    if (!results.length) throw new Error('nothing to report yet: run check or run_flow first');
+    const dir = stampDir('report');
+    await mkdir(dir, { recursive: true });
+    const r = await writeReport(join(dir, 'report.html'), { title, results: redact(results) });
+    return { report: `${r.passed} passed, ${r.failed} failed: ${r.path}` };
+  },
   async console_errors(client, { tab, since = 0 }) {
     const t = readable(client, tab);
     const overlay = await t.call('overlay').catch(() => []);
     const errors = t.errors.filter((e) => e.seq > since).slice(-40);
-    return { errors: errors.map((e) => ({ kind: e.kind, text: e.text, ...(e.count > 1 && { count: e.count }) })), ...(overlay.length && { overlay }) };
+    const places = await Promise.all(errors.map(placeOf));
+    return { errors: errors.map((e, i) => ({ kind: e.kind, text: e.text, ...(places[i] && { at: places[i] }), ...(e.count > 1 && { count: e.count }) })), ...(overlay.length && { overlay }) };
   },
   async screenshot(client, { tab, path, target, full, widths, theme }) {
     const t = widths || theme ? writable(client, tab) : readable(client, tab);
@@ -1629,8 +1777,7 @@ const tools = {
     const t = writable(client, tab);
     if (blank(t) || t.failed) throw new Error('no page is loaded in this tab, open a page first');
     check(t.wc.getURL());
-    t.wc.reload();
-    await sleep(200);
+    await t.reload();
     await t.settle(undefined, { fresh: true });
     const { value } = await t.evaluate(MEASURE);
     await t.cdp('Performance.enable');
@@ -1643,7 +1790,7 @@ const tools = {
     if (blank(t) || t.failed) throw new Error('no page is loaded in this tab, open a page first');
     check(t.wc.getURL());
     const size = t.viewport;
-    const key = JSON.stringify(config.themeKey ?? 'theme');
+    const key = JSON.stringify(projectOf(t.wc.getURL()).themeKey ?? 'theme');
     const kept = themes && (await t.evaluate(`localStorage.getItem(${key})`)).value;
     const results = [];
     try {
@@ -1661,15 +1808,41 @@ const tools = {
       if (widths) await t.setViewport(size);
       if (themes) {
         await t.evaluate(kept === null ? `localStorage.removeItem(${key})` : `localStorage.setItem(${key}, ${JSON.stringify(kept)})`);
-        t.wc.reload();
-        await sleep(200);
+        await t.media({ 'prefers-color-scheme': '' });
+        await t.reload();
         await t.settle(undefined, { fresh: true });
       }
     }
     const same = themes?.length > 1 && new Set(results.map((r) => r.background)).size === 1;
     return { url: t.wc.getURL(), results, ...(same && { note: 'the page background is the same in both themes: the theme may not have switched, check themeKey in config.mjs' }) };
   },
-  compare: (_client, { before, after }) => compare(before, after),
+  async compare(client, { before, after, width = 1440 }) {
+    const isPage = (x) => /^t\d+$|^https?:|^\//.test(x) && !/\.png$/i.test(x);
+    if (!isPage(before) && !isPage(after)) return compare(before, after);
+    if (!isPage(before) || !isPage(after)) throw new Error('compare two .png files, or two pages (address or tab id)');
+    const here = mine(client).at(-1);
+    const address = (x) => (x.startsWith('/') ? new URL(x, here?.wc.getURL()).href : x);
+    [before, after].filter((x) => !/^t\d+$/.test(x)).forEach((x) => check(address(x)));
+    const seen = [];
+    let spare = null;
+    try {
+      for (const x of [before, after]) {
+        const t = /^t\d+$/.test(x) ? writable(client, x) : (spare ??= agentTab(client, { partition: here?.partition ?? `agent-${client.id}`, label: here?.label ?? 'not signed in' }));
+        if (t === spare && here) t.signedAs = here.signedAs;
+        const size = t.viewport;
+        await t.setViewport({ width, height: 900 });
+        if (t === spare) await visit(t, address(x));
+        else await t.settle(5000);
+        check(t.wc.getURL());
+        seen.push(await t.roles());
+        await t.setViewport(size);
+      }
+    } finally {
+      if (spare) closeTab(spare.id, true);
+    }
+    const r = compareRoles(...seen);
+    return { report: [r.lines.length ? `${r.lines.length} differences at ${width} px, first → second. ${r.same} kinds of element look the same` : `both pages use the same styles at ${width} px (${r.same} kinds of element)`, ...r.lines.map((l) => `- ${l}`)].join('\n') };
+  },
   async tabs(client) {
     await refreshServers();
     const list = [...tabs.values()].filter((t) => !t.private && (t.owner ? t.owner === client.id : agentMayOpen(t.wc.getURL())));

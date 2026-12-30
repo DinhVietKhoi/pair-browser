@@ -34,3 +34,28 @@ export async function compare(before, after) {
     ...((sa.width !== sb.width || sa.height !== sb.height) && { note: `sizes differ: ${sa.width}×${sa.height} and ${sb.width}×${sb.height}, compared the shared area only` })
   };
 }
+
+const near = (a, b) => {
+  if (a === b) return true;
+  const [x, y] = [a, b].map((v) => String(v).match(/^(?:[\d.]+px )?#([\da-f]{6})(.*)$/i));
+  if (!x || !y || x[2] !== y[2] || a.split('#')[0] !== b.split('#')[0]) return false;
+  return [0, 2, 4].reduce((n, i) => n + Math.abs(parseInt(x[1].slice(i, i + 2), 16) - parseInt(y[1].slice(i, i + 2), 16)), 0) <= 6;
+};
+
+export function compareRoles(a, b) {
+  const lines = [];
+  for (const [role, one] of Object.entries(a.roles)) {
+    const two = b.roles[role];
+    if (!two) continue;
+    const off = Object.keys(one.look).filter((k) => !near(one.look[k], two.look[k])).map((k) => `${k} ${one.look[k]} → ${two.look[k]}`);
+    if (off.length) lines.push({ n: off.length + 1, text: `${role} (${one.count} and ${two.count}, such as "${two.name}"): ${off.join('; ')}` });
+  }
+  const gaps = Object.keys(a.spacing).filter((k) => b.spacing[k] !== undefined && Math.abs(a.spacing[k] - b.spacing[k]) > 1).map((k) => `${k} ${a.spacing[k]}px → ${b.spacing[k]}px`);
+  if (gaps.length) lines.push({ n: gaps.length + 1, text: `spacing: ${gaps.join('; ')}` });
+  const only = (x, y) => Object.keys(x.roles).filter((r) => !y.roles[r]).map((r) => `${r} ×${x.roles[r].count}`);
+  const out = lines.sort((x, y) => y.n - x.n).map((l) => l.text);
+  const [first, second] = [only(a, b), only(b, a)];
+  if (first.length) out.push(`only on the first page: ${first.join(', ')}`);
+  if (second.length) out.push(`only on the second page: ${second.join(', ')}`);
+  return { same: Object.keys(a.roles).filter((r) => b.roles[r]).length - lines.filter((l) => !l.text.startsWith('spacing')).length, lines: out };
+}

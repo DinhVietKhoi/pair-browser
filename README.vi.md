@@ -141,7 +141,12 @@ Phím tắt, danh sách tool, bảo mật và cách tìm số dòng: xem [README
 
 Thêm `--isolated` vào lệnh MCP thì mỗi phiên agent có một browser ẩn riêng, cookie trống, xong phiên là xoá. Nhiều agent test cùng lúc được. Thêm `--show` nếu muốn nhìn. `config.mjs` vẫn áp dụng, còn profile đã lưu và phiên đăng nhập thì không.
 
-Agent bấm, gõ, kéo thả, upload file, trả lời hộp confirm, giả response GraphQL / REST, soát độ tương phản, tên nút, chữ bị cắt và focus (`audit`), bóp mạng và CPU, chạy JavaScript trong tab của nó và đo tốc độ tải trang. File upload phải nằm trong thư mục temp, `shotsDir` hoặc `fileRoots`.
+Agent bấm, gõ, kéo thả, upload file, trả lời hộp confirm, giả response GraphQL / REST, bóp mạng và CPU, chạy JavaScript trong tab của nó và đo tốc độ tải trang. File upload phải nằm trong thư mục temp, `shotsDir` hoặc `fileRoots`.
+
+- `check`: một lượt gọi soi cả trang ở sáng, tối, máy tính, điện thoại. Trả tối đa 15 dòng: tràn ngang, chữ bị cắt, cột lệch, chữ mờ, lỗi console, request lỗi, kèm `file:dòng` khi chạy dev và ảnh cắt đúng chỗ. Thêm `data: true` thì thử luôn dữ liệu trống, chữ rất dài, nhiều dòng, thiếu field, lỗi server, mạng chậm.
+- `save_flow`, `run_flow`: lưu các bước agent vừa làm thành kịch bản có tên rồi gọi tên để chạy lại, chỉ báo bước hỏng. Mật khẩu không bao giờ được lưu.
+- `compare`: so hai ảnh theo pixel, hoặc so hai trang theo vai trò (tiêu đề, nút, ô nhập, tag, bảng) để thấy chỗ lệch cỡ chữ, khoảng cách, màu.
+- `report`: một trang HTML đạt / hỏng kèm ảnh cho người xem.
 
 Script Playwright cũng chạy được, file nằm trong thư mục dữ liệu của app sau lần mở đầu tiên:
 
@@ -160,6 +165,8 @@ Chưa cấu hình thì agent chỉ mở được localhost. Muốn cho thêm hos
 - macOS: `~/Library/Application Support/pair-browser/config.mjs`
 - Windows: `%APPDATA%\pair-browser\config.mjs`
 - Linux: `~/.config/pair-browser/config.mjs`
+
+`projects` khai cách đăng nhập riêng cho từng site, có cả mã 2FA. Hết phiên thì lần mở trang kế tiếp tự đăng nhập lại. Kịch bản lưu trong thư mục `flows` cạnh `config.mjs`, mỗi dự án một thư mục.
 
 File này chạy như code bên trong app, nên chỉ để code bạn tin. Nó nằm ngoài repo, nhờ vậy host và tài khoản của bạn không lọt vào git.
 

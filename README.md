@@ -169,14 +169,18 @@ On Windows and Linux use Ctrl; history is Ctrl+H. DevTools is Ctrl+Shift+I.
 | `inspect` | Component, `file:line`, styles and size of an element |
 | `open`, `login_as`, `tabs`, `close` | Tabs and test accounts |
 | `act` | A list of clicks, typing, selects, key presses, drags, file uploads and answers to confirm boxes in one call, with steps that wait for something or read text and table rows |
-| `audit` | Low contrast, controls without a name, cut-off text, sideways scrolling and focus you cannot see, in light and dark and at several widths |
+| `check` | One call looks over a page in light and dark, on a computer and a phone. At most 15 lines: sideways scroll, clipped text, columns out of line, low contrast, console errors, failed requests, each with `file:line` on a dev server and a crop. `data: true` repeats it with empty, very long, many, missing, failing and slow data |
+| `save_flow`, `run_flow` | Keep the steps the agent just did under a name and run them again. Passwords are never saved |
+| `report` | One HTML page with every check and flow, passed or failed, with pictures |
+| `audit` | The details behind `check`, and keyboard focus you cannot see |
 | `snapshot`, `wait_for` | Read the page, wait for something |
 | `requests`, `console_errors` | GraphQL and REST traffic, filtered by operation name or address, and errors |
-| `mock_response` | Fake GraphQL or REST responses |
+| `mock_response` | Fake GraphQL or REST responses, or real ones made empty, long, many or incomplete |
 | `evaluate` | Run JavaScript in the agent's own tab |
 | `emulate` | Slow network or CPU, offline, time zone, reduced motion |
 | `measure` | Load times, layout shift, blocking time, memory, DOM size |
-| `screenshot`, `viewport`, `compare` | Images, sizes and before / after |
+| `screenshot`, `viewport` | Images and sizes |
+| `compare` | Two screenshots pixel by pixel, or two pages by role: fonts, spacing, sizes and colours of headings, buttons, fields, tags and tables |
 
 Agents act only in their own tabs. Of yours, they can read the ones on hosts in `agentHosts`; everything else you browse is invisible to them. Tabs of a `private` profile are closed to them.
 
@@ -205,6 +209,8 @@ Without configuration agents can open localhost only. To allow other hosts, bloc
 | macOS | `~/Library/Application Support/pair-browser/config.mjs` |
 | Windows | `%APPDATA%\pair-browser\config.mjs` |
 | Linux | `~/.config/pair-browser/config.mjs` |
+
+`projects` holds a sign-in for each site, with 2FA codes when it needs them. When a session ends, the agent's next page signs in again by itself. Flows are saved in `flows` next to `config.mjs`, one folder for each project.
 
 That file runs as code inside the app, so keep it to code you trust. It lives outside this repository, which keeps your hosts and accounts out of git.
 

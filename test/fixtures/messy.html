@@ -1,0 +1,20 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Messy</title>
+<style>
+body { margin: 0; padding: 20px; background: #fff; color: #111; font: 14px/1.5 sans-serif; }
+.dark body { background: #141414; color: #eee; }
+.dark .hint { color: #444; }
+.bar { width: 620px; height: 20px; background: #dde; }
+.name { width: 90px; height: 21px; overflow: hidden; white-space: nowrap; }
+.row { display: flex; width: 320px; } .row > * { width: 100px; } .row .late { margin-left: 14px; }
+button { padding: 4px 12px; border: 1px solid #333; border-radius: 6px; background: #fff; color: #111; }
+</style>
+<h1>People</h1><p class="hint">Everyone in the team</p><div class="bar"></div>
+<div class="name">Nguyen Thi Hoang Phuong Uyen</div><div class="name">Another quite long person name</div>
+<div role="table"><div role="row" class="row"><b role="columnheader">Name</b><b role="columnheader">Age</b></div><div role="row" class="row"><span role="cell">An</span><span role="cell">30</span></div><div role="row" class="row"><span role="cell">Binh</span><span role="cell" class="late">31</span></div><div role="row" class="row"><span role="cell">Chi</span><span role="cell">32</span></div></div>
+<ul id="list"></ul><button>Save</button>
+<script>
+document.documentElement.classList.toggle('dark', localStorage.getItem('theme') === 'dark');
+console.error('Price is missing for row', 7);
+fetch('/api/broken');
+fetch('/api/people').then((r) => r.json()).then((d) => (list.innerHTML = d.items.map((p) => `<li>${p.name.toUpperCase()}</li>`).join('')));
+</script></html>

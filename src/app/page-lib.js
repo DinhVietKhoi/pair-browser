@@ -290,10 +290,26 @@
     }).observe(document, { childList: true, subtree: true, characterData: true });
   };
   start();
+  const ending = (a) => {
+    if (a.playState !== 'running' || !(a.timeline instanceof DocumentTimeline) || !a.effect?.target || !visible(a.effect.target) || a.effect.target.getRootNode().host?.id === '__pair_cursor') return false;
+    const left = (a.effect.getComputedTiming().endTime - (a.currentTime ?? 0)) / (a.playbackRate || 1);
+    return left > 0 && left < 1500;
+  };
+  const lasting = ({ target, to, typing }) => {
+    const keep = (t) => {
+      const ref = typeof t === 'string' ? /^e\d+$/.test(t) : t?.ref;
+      if (ref) return targetOf(resolveOne(t));
+      return t?.within && /^e\d+$/.test(t.within) ? targetOf(resolveOne(t)) : t;
+    };
+    const el = !typing ? null : target === undefined ? document.activeElement : resolveAll(target)[0];
+    const field = el && (el.matches('input, textarea, [contenteditable="true"]') ? el : el.querySelector('input, textarea'));
+    return { ...(target !== undefined && { target: keep(target) }), ...(to !== undefined && { to: keep(to) }), ...(field && isSecret(field) && { secret: true }) };
+  };
   const status = () => ({
     ready: document.readyState !== 'loading' && !!document.body && document.body.innerText.trim().length > 0,
     controls: document.querySelectorAll('button, a[href], input, textarea, select, [role="button"]').length,
     busy: [...document.querySelectorAll('.ant-spin-spinning, .ant-skeleton-active, .ant-btn-loading, [aria-busy="true"]')].some(visible),
+    moving: document.getAnimations().some(ending),
     quietMs: performance.now() - changedAt
   });
   const fiberName = (t) => (typeof t === 'string' ? t : t?.displayName || t?.name || t?.render?.displayName || t?.render?.name || t?.type?.displayName || t?.type?.name || null);
@@ -492,7 +508,7 @@
     return `${list.length} elements:\n${lines.join('\n')}${list.length > 40 ? `\n… ${list.length - 40} more` : ''}`;
   };
   window.__pair = {
-    read, describe, nameOf, visible,
+    read, describe, nameOf, visible, lasting,
     cursor, hideCursor,
     overlay,
     snapshot, point, dropPoint, fileInput, focusForFill, readValue, selectInfo, nativeSelect, option, status, pick, record,

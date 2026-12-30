@@ -1,7 +1,7 @@
 import { app } from 'electron';
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { HOME } from '../shared-paths.mjs';
 
@@ -22,6 +22,19 @@ export const config = {
   checkUpdates: true,
   ...loaded
 };
+const inProject = (host, rule) => (rule instanceof RegExp ? rule.test(host) : rule.startsWith('*.') ? host.endsWith(rule.slice(1)) : host === rule);
+export function projectOf(url) {
+  const at = URL.canParse(url ?? '') ? new URL(url) : null;
+  const all = Object.entries(config.projects ?? {}).map(([name, p]) => ({ name, ...p }));
+  const found = at && (all.find((p) => p.base && new URL(p.base).origin === at.origin) ?? all.find((p) => p.hosts?.some((r) => inProject(at.hostname, r))));
+  return { themeKey: config.themeKey, themeValue: config.themeValue, login: config.login, signedOut: config.signedOut, base: config.defaultBase, ...found, name: found?.name ?? at?.host.replace(/[^\w.-]/g, '_') ?? 'default' };
+}
+export const projectNamed = (name) => {
+  const p = config.projects?.[name];
+  if (!p) throw new Error(`no project "${name}" in config.mjs${config.projects ? `, there is: ${Object.keys(config.projects).join(', ')}` : ''}`);
+  return p;
+};
+export const FLOWS = expand(config.flowsDir ?? join(dirname(file), 'flows'));
 export const ISOLATED = process.env.PAIR_ISOLATED === '1';
 export const SHOTS = expand(config.shotsDir ?? (ISOLATED ? join(tmpdir(), 'pair-browser-shots') : join(app.getPath('userData'), 'shots')));
 export let DOWNLOADS = expand(config.downloadsDir ?? app.getPath('downloads'));
