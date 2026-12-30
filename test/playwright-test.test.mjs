@@ -80,6 +80,29 @@ test('requests of a service worker, and a download', async ({ page, context }) =
   expect(file.suggestedFilename()).toBe('list.csv');
   expect((await import('node:fs')).readFileSync(await file.path(), 'utf8')).toBe('a,b');
 });
+test('a route that fetches keeps the cookies, and only its own handler goes', async ({ context, page }) => {
+  await page.request.post('/login');
+  const seen = [];
+  await page.route('**/who', async (r) => r.fulfill({ response: await r.fetch() }));
+  await page.goto('/who');
+  await expect(page.locator('body')).toHaveText('sid=1');
+  await page.unroute('**/who');
+  await context.route('**/who', async (r) => r.fulfill({ response: await r.fetch() }));
+  await page.goto('/who');
+  await expect(page.locator('body')).toHaveText('sid=1');
+  await context.unroute('**/who');
+  const same = (name) => [(url) => url.pathname === '/who', (r) => (seen.push(name), r.fallback())];
+  const [first, second] = [same('first'), same('second')];
+  await context.route(...first);
+  await context.route(...second);
+  await context.unroute(first[0]);
+  const never = () => seen.push('never');
+  context.once('request', never);
+  context.off('request', never);
+  await page.goto('/who');
+  expect(seen).toEqual(['second']);
+});
+
 test('requests share the cookies of their own context only', async ({ browser, baseURL }) => {
   const one = await browser.newContext({ baseURL });
   const page = await one.newPage();
@@ -99,6 +122,36 @@ test('requests share the cookies of their own context only', async ({ browser, b
   await expect(again.locator('body')).toHaveText('nobody');
   await one.close();
   await two.close();
+});
+test('signing in holds when requests and pages run together', async ({ browser, baseURL }) => {
+  const one = await browser.newContext({ baseURL });
+  await Promise.all([one.request.post('/login?slow'), one.request.get('/who'), one.request.get('/who')]);
+  expect(await (await one.request.get('/who')).text()).toBe('sid=1');
+  expect(await (await one.request.get('/agent')).text()).toMatch(/^Mozilla.* Chrome[^ ]+ Safari[^ ]+$/);
+  const saved = await one.storageState();
+  await one.close();
+  const two = await browser.newContext({ baseURL, storageState: saved });
+  const both = await Promise.all([two.newPage(), two.newPage()]);
+  for (const page of both) {
+    await page.goto('/who');
+    await expect(page.locator('body')).toHaveText('sid=1');
+  }
+  await Promise.all(both.map((page) => page.close()));
+  expect((await two.cookies()).map((c) => c.name)).toEqual(['sid']);
+  await two.close();
+});
+test('a recorded answer gives way to a route of the test', async ({ page, context }, info) => {
+  const { writeFileSync } = await import('node:fs');
+  const har = info.outputPath('api.har');
+  await page.goto('/');
+  const entry = (path, name) => ({ request: { method: 'GET', url: new URL(path, page.url()).href, httpVersion: 'HTTP/1.1', headers: [], queryString: [], cookies: [], headersSize: -1, bodySize: 0 }, response: { status: 200, statusText: 'OK', httpVersion: 'HTTP/1.1', headers: [{ name: 'content-type', value: 'application/json' }], cookies: [], content: { size: 0, mimeType: 'application/json', text: JSON.stringify({ name }) }, redirectURL: '', headersSize: -1, bodySize: -1 }, startedDateTime: new Date().toISOString(), time: 1, cache: {}, timings: { send: 0, wait: 0, receive: 0 } });
+  writeFileSync(har, JSON.stringify({ log: { version: '1.2', creator: { name: 'x', version: '1' }, entries: [entry('/api/four', 'Recorded'), entry('/api/five', 'Recorded')] } }));
+  await context.routeFromHAR(har, { url: '**/api/f*' });
+  await context.route('**/api/five', (r) => r.fulfill({ json: { name: 'Mine' } }));
+  const ask = (path) => page.evaluate((p) => fetch(p).then((r) => r.json()).then((x) => x.name), path);
+  expect([await ask('/api/four'), await ask('/api/five'), await ask('/api/six')]).toEqual(['Recorded', 'Mine', 'Real']);
+  await context.unrouteAll();
+  expect(await ask('/api/four')).toBe('Real');
 });
 test('nothing of a closed context stays', async ({ browser, baseURL }) => {
   for (const value of ['first', 'second']) {
@@ -144,6 +197,8 @@ test('stops at its own time limit', async ({ page }) => {
 before(async () => {
   web = createServer((q, r) => {
     if (q.url.startsWith('/api/')) return r.writeHead(200, { 'content-type': 'application/json' }).end('{"name":"Real"}');
+    if (q.url === '/login?slow') return setTimeout(() => r.writeHead(200, { 'set-cookie': 'sid=1; Path=/' }).end(), 200);
+    if (q.url === '/agent') return r.end(q.headers['user-agent']);
     if (q.url === '/login') return r.writeHead(200, { 'set-cookie': 'sid=1; Path=/' }).end();
     if (q.url === '/who') return r.end(q.headers.cookie ?? 'nobody');
     if (q.url === '/sw.js') return r.writeHead(200, { 'content-type': 'text/javascript' }).end("oninstall = () => skipWaiting(); onactivate = (e) => e.waitUntil(clients.claim()); onfetch = (e) => e.respondWith(fetch(e.request));");
@@ -185,7 +240,7 @@ test('playwright test of another project runs in Pair without changes to it', as
   JSON.parse(readFileSync(out, 'utf8')).suites.forEach(walk);
   const broken = ['fails on purpose', 'stops at its own time limit'];
   for (const [title, r] of Object.entries(got)) if (!broken.includes(title)) assert.equal(r.status, 'passed', `${title}: ${r.error?.message}`);
-  assert.equal(Object.keys(got).length, 12);
+  assert.equal(Object.keys(got).length, 15);
   assert.ok(new Set(Object.values(got).map((r) => r.workerIndex)).size >= 3);
   assert.equal(got[broken[0]].status, 'failed');
   assert.match(got[broken[0]].error.message, /Bye/);

@@ -37,6 +37,24 @@ if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features
 if (ISOLATED && process.env.PAIR_HIDDEN === '1') app.disableHardwareAcceleration();
 
 const MAC = process.platform === 'darwin';
+const QUIET = MAC && ['1', 'away'].includes(process.env.PAIR_HIDDEN);
+const silence = (win) => {
+  win.setOpacity(0);
+  for (const name of ['show', 'focus', 'moveTop', 'restore']) win[name] = () => {};
+};
+if (QUIET) {
+  app.setActivationPolicy('prohibited');
+  app.focus = () => {};
+  app.dock.show = async () => {};
+  app.on('browser-window-created', (_e, win) => silence(win));
+  dialog.showMessageBox = (...args) => {
+    const { signal, cancelId = 0 } = args.at(-1);
+    const answer = { response: cancelId, checkboxChecked: false };
+    return !signal || signal.aborted ? Promise.resolve(answer) : new Promise((r) => signal.addEventListener('abort', () => r(answer), { once: true }));
+  };
+  dialog.showMessageBoxSync = (...args) => args.at(-1).cancelId ?? 0;
+  dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+}
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const UI = fileURLToPath(new URL('../ui/', import.meta.url));
 const { isBlocked, agentMayOpen, redact } = createPolicy(config);
@@ -590,7 +608,7 @@ function setGrid(ids, by = W.gridBy, single = false) {
 }
 async function picture(t) {
   const shrunk = !MAC && !isTest(t) && W.cells[t.id]?.width < 1280;
-  const image = shrunk ? nativeImage.createFromBuffer(Buffer.from((await t.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 90 })).data, 'base64')) : await t.wc.capturePage();
+  const image = shrunk ? nativeImage.createFromBuffer(Buffer.from((await t.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 90 })).data, 'base64')) : await Promise.race([t.wc.capturePage(), new Promise((_, no) => setTimeout(no, 1500, new Error('no picture')))]);
   const css = image.getSize();
   if (!css.width || !css.height) return null;
   const dense = screen.getDisplayMatching(W.win.getBounds()).scaleFactor;
@@ -1923,7 +1941,7 @@ const tools = {
 };
 
 const bringUp = (w = main) => {
-  if (!w.win) return;
+  if (!w.win || QUIET) return;
   app.dock?.show();
   w.win.show();
   w.win.focus();
@@ -1955,6 +1973,7 @@ function openShell(title, show = true) {
   const hidden = process.env.PAIR_HIDDEN === '1' || away;
   W.win = new BaseWindow({ width: 1680, height: 1000, minWidth: 900, minHeight: 600, title, icon: join(ROOT, 'assets', 'icon.png'), show: show && !hidden && here() === main, ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } } : { titleBarStyle: 'hidden', titleBarOverlay: true, autoHideMenuBar: true }) });
   const { win } = here();
+  if (QUIET) silence(win);
   const w = here();
   const paintTitleBar = () => win.setTitleBarOverlay({ color: nativeTheme.shouldUseDarkColors ? '#12101c' : '#e9e7f3', symbolColor: nativeTheme.shouldUseDarkColors ? '#efecfb' : '#1c1830', height: 40 });
   if (!MAC) {
@@ -1962,8 +1981,6 @@ function openShell(title, show = true) {
     nativeTheme.on('updated', paintTitleBar);
   }
   if (away) {
-    const { bounds } = screen.getPrimaryDisplay();
-    W.win.setPosition(bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
     W.win.setIgnoreMouseEvents(true);
     W.win.showInactive();
   }

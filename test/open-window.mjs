@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LINUX = process.platform === 'linux';
-export const onScreen = process.env.PAIR_SCREEN === '1' && (LINUX || (process.platform === 'darwin' && !process.env.CI));
-export const skip = onScreen ? false : 'opens a real window: PAIR_SCREEN=1 on a Mac or in xvfb';
+export const onScreen = process.env.PAIR_SCREEN === '1' && LINUX;
+export const skip = onScreen ? false : 'opens a real window: PAIR_SCREEN=1 in xvfb';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function openWindow({ port, profiles, tabs, settings = {}, body = '' }) {

@@ -34,6 +34,8 @@ async function agent() {
   };
   return { call, close: () => c.close(), read: async (id) => (await call('evaluate', { script: `document.getElementById('${id}').textContent` })).json().value };
 }
+if (!process.env.CI) process.env.PAIR_HIDDEN = 'away';
+const windowed = process.env.CI || process.env.PAIR_WINDOW ? false : 'opens a window: runs in CI, or with PAIR_WINDOW=1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn) => {
   for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await fn()) return;
@@ -183,7 +185,7 @@ test('Playwright scripts keep their time zone, permissions, popups and offline m
   }
 });
 
-test('watching a script does not move its clicks or change its page size', async () => {
+test('watching a script does not move its clicks or change its page size', { skip: windowed }, async () => {
   process.env.PAIR_HOME = home;
   if (process.env.CI) process.env.PAIR_ARGS = '--no-sandbox';
   const { launch } = await import('../src/playwright.mjs');
@@ -212,7 +214,7 @@ test('watching a script does not move its clicks or change its page size', async
   }
 });
 
-test('the window never enlarges the page of a script', async () => {
+test('the window never enlarges the page of a script', { skip: windowed }, async () => {
   process.env.PAIR_HOME = home;
   const args = process.env.PAIR_ARGS;
   const port = 9387;
