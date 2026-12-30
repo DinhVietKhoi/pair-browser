@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Tidy</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0; padding: 32px; background: light-dark(#fff, #141414); color: light-dark(#111, #eee); font: 14px/1.5 sans-serif; overflow-wrap: anywhere; }
+h1 { font-size: 28px; } button { padding: 8px 16px; border: 1px solid #333; border-radius: 10px; background: #fff; color: #111; }
+#state[aria-busy=true]::before { content: 'o'; } .in { animation: in .5s; } @keyframes in { from { transform: translateX(200px); } }
+</style>
+<h1>People</h1><p id="state" aria-busy="true">Loading</p><ul id="list"></ul><label>Name <input id="name"></label> <label>Password <input type="password" id="pw"></label> <button id="go">Save</button><p id="said"></p>
+<script>
+fetch('/api/people').then((r) => (r.ok ? r.json() : Promise.reject(new Error('no')))).then((d) => { state.textContent = `${d.items.length} people`; list.innerHTML = d.items.map((p) => `<li>${p.name ?? 'No name'}</li>`).join(''); }, () => (state.textContent = 'Could not load, try again')).finally(() => state.removeAttribute('aria-busy'));
+go.onclick = () => { said.className = 'in'; said.textContent = name.value !== undefined && document.getElementById('name').value === 'break' ? 'Refused' : `Saved ${document.getElementById('name').value} ${pw.value.length}`; };
+</script></html>

@@ -41,6 +41,31 @@ export default {
     return { reused: false };
   },
 
+  // Several sites: each may have its own sign-in, theme key and 2FA key. What a project leaves out comes from above.
+  projects: {
+    shop: {
+      base: 'https://staging.shop.example.com',
+      hosts: ['*.shop.example.com'],
+      themeKey: 'shop-theme',
+      // Where the page goes when the session has ended. Default: a path with login or signin.
+      signedOut: /\/welcome\b/,
+      // 'env:NAME' or 'file:~/path', holding the base32 key or the otpauth:// address. Never the key itself.
+      totp: 'env:SHOP_TEST_2FA',
+      async login({ account, url, open, currentUrl, act, totp }) {
+        await open(url);
+        if (!currentUrl().includes('/welcome')) return { reused: true };
+        await act([
+          { do: 'fill', target: { label: 'Email' }, value: account },
+          { do: 'fill', target: { label: 'Password' }, value: process.env.SHOP_TEST_PASSWORD },
+          { do: 'click', target: { role: 'button', name: 'Sign in' } },
+          { do: 'wait', target: { label: 'Code' } }
+        ]);
+        await act([{ do: 'fill', target: { label: 'Code' }, value: await totp() }, { do: 'press', value: 'Enter' }]);
+        await open(url);
+      }
+    }
+  },
+
   // Polled every 3 seconds for the Tests panel. Return `previous` when nothing changed.
   async progress(previous) {
     return previous ?? { title: 'checkout', running: true, total: 2, rows: [{ id: 'C-1', title: 'Pay by card', status: 'pass' }, { id: 'C-2', title: 'Card declined', status: 'running' }] };

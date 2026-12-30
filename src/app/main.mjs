@@ -3,14 +3,17 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { app, BaseWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, session, shell } from 'electron';
 import { appendFileSync, copyFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEndpoint, HOME, LAUNCH } from '../shared-paths.mjs';
 import { createAdblock } from './adblock.mjs';
 import { startBridge } from './bridge.mjs';
-import { config, DOWNLOADS, ISOLATED, SHOTS, useDownloads } from './config.mjs';
-import { addBookmarks, clearHistory, contextMenu, handleDownloads, isBookmarked, lastSession, alreadyMayUse, dropBookmark, dropSet, listSets, saveSet, forget, keepIcon, listBookmarks, listDownloads, listHistory, mayUse, recent, store, suggest, toggleBookmark, visited } from './daily.mjs';
-import { compare } from './compare.mjs';
+import { placeOf, runCheck, STATES } from './check.mjs';
+import { config, DOWNLOADS, FLOWS, ISOLATED, projectNamed, projectOf, SHOTS, useDownloads } from './config.mjs';
+import { addBookmarks, addressOf, clearHistory, contextMenu, handleDownloads, isBookmarked, lastSession, alreadyMayUse, dropBookmark, dropSet, listSets, saveSet, forget, keepIcon, listBookmarks, listDownloads, listHistory, mayUse, recent, store, suggest, toggleBookmark, visited } from './daily.mjs';
+import { compare, compareRoles } from './compare.mjs';
+import { filled, flowStore, stepText, variablesOf, withoutSecretValues } from './flows.mjs';
 import { calc, cleanUrl, ENGINES, searchUrl, siteSearch } from './find.mjs';
 import { createSync } from './sync.mjs';
 import { createGuard } from './guard.mjs';
@@ -25,6 +28,8 @@ import { hasReact, openReact } from './react.mjs';
 import { createUpdater } from './update.mjs';
 import { dropStorage, readStorage, writeStorage } from './storage.mjs';
 import { pathOf, Tab } from './tab.mjs';
+import { totp } from './totp.mjs';
+import { writeReport } from './report.mjs';
 
 if (!app.requestSingleInstanceLock()) app.exit(0);
 if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
@@ -32,6 +37,25 @@ if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features
 if (ISOLATED && process.env.PAIR_HIDDEN === '1') app.disableHardwareAcceleration();
 
 const MAC = process.platform === 'darwin';
+const QUIET = MAC && ['1', 'away'].includes(process.env.PAIR_HIDDEN);
+const silence = (win) => {
+  win.setOpacity(0);
+  for (const name of ['show', 'focus', 'moveTop', 'restore', 'setFullScreen']) win[name] = () => {};
+};
+if (QUIET) {
+  app.setActivationPolicy('prohibited');
+  app.focus = () => {};
+  app.dock.show = async () => {};
+  app.on('browser-window-created', (_e, win) => silence(win));
+  dialog.showMessageBox = (...args) => {
+    const { signal, cancelId = 0 } = args.at(-1);
+    const answer = { response: cancelId, checkboxChecked: false };
+    return !signal || signal.aborted ? Promise.resolve(answer) : new Promise((r) => signal.addEventListener('abort', () => r(answer), { once: true }));
+  };
+  dialog.showMessageBoxSync = (...args) => args.at(-1).cancelId ?? 0;
+  dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+  Menu.prototype.popup = () => {};
+}
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const UI = fileURLToPath(new URL('../ui/', import.meta.url));
 const { isBlocked, agentMayOpen, redact } = createPolicy(config);
@@ -54,7 +78,7 @@ const forAgent = (p) => clipboard.writeText(live.size ? ASK : redact(pickText(p)
 const prepared = new Set();
 const servers = new Map();
 let seq = 0;
-const newState = (partition = null) => ({ partition, win: null, chrome: null, active: null, person: partition, full: null, grid: null, gridBy: 'tabs', gridAll: [], gridAt: 0, cells: {}, area: { x: 0, y: 84, width: 1320, height: 916 }, shift: 0, floating: false, timer: null, thumbs: null, picturing: false });
+const newState = (partition = null) => ({ partition, win: null, chrome: null, active: null, person: partition, full: null, grid: null, gridBy: 'tabs', gridAll: [], gridAt: 0, single: false, cells: {}, area: { x: 0, y: 84, width: 1320, height: 916 }, shift: 0, floating: false, timer: null, thumbs: null, picturing: false });
 const main = newState();
 const everyWindow = () => [main];
 const current = new AsyncLocalStorage();
@@ -72,6 +96,13 @@ const sleepMinutes = () => settings.get().sleep ?? config.sleepAfterMinutes ?? 1
 const sleepAfter = () => (ISOLATED || !sleepMinutes() ? Infinity : sleepMinutes() * 60_000);
 const testTabs = new Map();
 const testPopups = new Map();
+const testDownloads = [];
+function keepTestDownload(partition, item) {
+  const path = join(HOME, 'test-downloads', randomUUID());
+  mkdirSync(join(HOME, 'test-downloads'), { recursive: true });
+  item.setSavePath(path);
+  testDownloads.push({ partition, url: item.getURL(), done: new Promise((r) => item.once('done', (_e, state) => r({ path, state }))) });
+}
 const testGrants = new Map();
 const settings = store('settings', {});
 const focusOn = (wc) => process.env.PAIR_HIDDEN === 'away' || wc.focus();
@@ -141,7 +172,7 @@ function prepare(partition, own) {
     vault.watch(s);
   }
   if (own && !test && !partition.startsWith('temporary-')) watchAccount(partition, () => push());
-  handleDownloads(s, own, notify);
+  handleDownloads(s, own, notify, test && ((item) => keepTestDownload(partition, item)));
   const granted = (permission) => ['clipboard-sanitized-write', 'fullscreen'].includes(permission) || !!testGrants.get(partition)?.has(permission);
   s.setPermissionCheckHandler((_wc, permission, origin) => (own && !test ? alreadyMayUse(origin, permission) : granted(permission)));
   s.setPermissionRequestHandler((wc, permission, done, details) => {
@@ -245,7 +276,7 @@ async function loadIcon(tab, urls) {
     if (res.ok && /^image\//.test(type) && data.length < 60_000) icons.set(url, `data:${type.split(';')[0]};base64,${data.toString('base64')}`);
   }
   tab.icon = icons.get(url);
-  if (!tab.private) keepIcon(tab.wc.getURL(), tab.icon);
+  if (!tab.temporary) keepIcon(tab.wc.getURL(), tab.icon);
   push();
 }
 
@@ -278,7 +309,7 @@ function restoreSession() {
 const TEST_PERMISSIONS = { 'clipboard-write': 'clipboard-sanitized-write', camera: 'media', microphone: 'media' };
 
 async function openTestTab(partition, token) {
-  const watch = !!W.grid || ![...tabs.values()].some(isTest);
+  const watch = (!!W.grid && !W.single) || ![...tabs.values()].some(isTest);
   const tab = newTab({ partition, label: 'Test' });
   testTabs.set(token, tab.id);
   await tab.ready;
@@ -355,7 +386,7 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
     W.active = tab.id;
     push();
   }));
-  if (!owner) everyday(tab, isPrivate || temporary);
+  if (!owner) everyday(tab);
   tab.wc.on('input-event', (_e, input) => {
     if (['mouseDown', 'mouseUp', 'keyDown', 'rawKeyDown', 'gestureTap', 'touchEnd'].includes(input.type)) tab.gesture = Date.now();
   });
@@ -407,8 +438,19 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
   return tab;
 }
 
-function everyday(tab, isPrivate) {
-  const { wc } = tab;
+async function followVideo(tab) {
+  const turn = (tab.following = {});
+  while (tab.following === turn && !tab.closed && !tab.wc.isDestroyed()) {
+    const on = await tab.wc
+      .executeJavaScript(`new Promise((done) => { const now = () => !!document.pictureInPictureElement; if (now() !== ${!!tab.floating}) return done(now()); const stop = new AbortController(); for (const e of ['enterpictureinpicture', 'leavepictureinpicture']) document.addEventListener(e, () => setTimeout(() => { stop.abort(); done(now()); }), { capture: true, signal: stop.signal }); })`)
+      .catch(() => null);
+    if (on === null || tab.following !== turn) return;
+    tab.floating = on;
+    push();
+  }
+}
+function everyday(tab) {
+  const { wc, temporary } = tab;
   const follow = () => {
     tab.watch(isDev(tab)).catch(() => {});
     saveSession();
@@ -416,6 +458,7 @@ function everyday(tab, isPrivate) {
   wc.on('page-favicon-updated', (_e, urls) => loadIcon(tab, urls).catch(() => {}));
   wc.on('audio-state-changed', push);
   wc.on('dom-ready', () => {
+    followVideo(tab);
     wc.executeJavaScript(JSON_VIEW).catch(() => {});
     if (tab.steps) tab.call('record', true).catch(() => {});
     if (tab.picking) tab.call('pick', true).catch(() => {});
@@ -430,16 +473,16 @@ function everyday(tab, isPrivate) {
       if (agentMayOpen(url)) refreshServers().catch(() => {});
     }
     tab.origin = origin;
-    if (!isPrivate) visited(url);
+    if (!temporary) visited(url);
     follow();
   });
   wc.on('did-navigate-in-page', (_e, url, main) => {
     if (main) setTimeout(() => vault.settle(wc.id), 1500);
-    if (main && !isPrivate) visited(url);
+    if (main && !temporary) visited(url);
     follow();
   });
   wc.on('page-title-updated', (_e, title) => {
-    if (!isPrivate) visited(wc.getURL(), title);
+    if (!temporary) visited(wc.getURL(), title);
   });
   wc.on('before-input-event', (_e, input) => {
     if (input.type === 'keyDown' && (input.key.length === 1 && (!(input.meta || input.control) || input.key.toLowerCase() === 'v'))) tab.busy = true;
@@ -478,6 +521,7 @@ function activate(id) {
     return raise(homeOf(wanted));
   }
   if (asleep.has(id)) return wake(id);
+  if (W.single && !W.grid.includes(id)) setGrid(null);
   const last = tabs.get(W.active);
   if (last) last.seen = Date.now();
   if (last && last.id !== id) last.snapped = 0;
@@ -491,6 +535,7 @@ function activate(id) {
   if (W.floating) W.win.contentView.addChildView(W.chrome);
   arrange();
   push();
+  fitTest();
 }
 
 const blank = (tab) => tab.wc.isDestroyed() || /^(about:blank)?$/.test(tab.wc.getURL());
@@ -532,7 +577,18 @@ function profileGrid() {
   setGrid(ids, 'profiles');
 }
 
-function setGrid(ids, by = W.gridBy) {
+function fitTest() {
+  if (process.env.PAIR_HIDDEN === '1') return;
+  const tab = tabs.get(W.active);
+  if (!tab || !isTest(tab) || blank(tab) || (W.grid && !W.single)) return;
+  const { width = 0, height = 0 } = tab.viewport ?? {};
+  const big = width > W.area.width || height > W.area.height;
+  if (big === !!W.single) return;
+  setGrid(big ? [tab.id] : null, 'tabs', big);
+}
+
+function setGrid(ids, by = W.gridBy, single = false) {
+  W.single = single;
   W.gridAll = ids?.filter((id) => anyTab(id) && isHome(anyTab(id))) ?? [];
   const was = W.grid;
   const index = W.gridAll.indexOf(W.active);
@@ -541,6 +597,8 @@ function setGrid(ids, by = W.gridBy) {
   W.gridBy = W.grid ? by : 'tabs';
   if (!W.grid) W.gridAt = 0;
   if (W.grid && !W.grid.includes(W.active)) W.active = W.grid[0];
+  const shown = anyTab(W.active);
+  if (was && !W.grid && shown && !shown.owner) W.person = groupOf(shown);
   for (const id of W.grid ?? []) if (asleep.has(id) && (!light() || id === W.active)) wake(id, true);
   for (const id of W.grid ?? []) if (stills.has(id)) W.chrome.webContents.send('thumb', { id, src: stills.get(id) });
   if (was && !W.grid) for (const t of [...tabs.values()]) if (t.filler && blank(t) && isHome(t) && t.id !== W.active) closeTab(t.id, true);
@@ -551,12 +609,12 @@ function setGrid(ids, by = W.gridBy) {
 }
 async function picture(t) {
   const shrunk = !MAC && !isTest(t) && W.cells[t.id]?.width < 1280;
-  const image = shrunk ? nativeImage.createFromBuffer(Buffer.from((await t.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 90 })).data, 'base64')) : await t.wc.capturePage();
+  const image = shrunk ? nativeImage.createFromBuffer(Buffer.from((await t.cdp('Page.captureScreenshot', { format: 'jpeg', quality: 90 })).data, 'base64')) : await Promise.race([t.wc.capturePage(), new Promise((_, no) => setTimeout(no, 1500, new Error('no picture')))]);
   const css = image.getSize();
   if (!css.width || !css.height) return null;
   const dense = screen.getDisplayMatching(W.win.getBounds()).scaleFactor;
   const cell = W.cells[t.id] ?? { width: 720, height: 720 };
-  const wanted = Math.round(Math.min(cell.width, (cell.height * css.width) / css.height) * dense);
+  const wanted = W.grid?.length === 1 ? Infinity : Math.round(Math.min(cell.width, (cell.height * css.width) / css.height) * dense);
   const source = Math.max(...image.getScaleFactors());
   const raw = nativeImage.createFromBitmap(image.toBitmap({ scaleFactor: source }), { width: Math.round(css.width * source), height: Math.round(css.height * source) });
   const fitted = raw.getSize().width > wanted ? raw.resize({ width: Math.max(wanted, 1), quality: 'best' }) : raw;
@@ -615,7 +673,7 @@ function closeTab(id, sleeping = false) {
   const tab = tabs.get(id);
   if (!tab) return;
   if (!isHome(tab)) return within(homeOf(tab), closeTab, id, sleeping);
-  if (!sleeping && !tab.owner && !tab.private && !blank(tab)) closed.push({ url: tab.wc.getURL(), partition: tab.partition, label: tab.label });
+  if (!sleeping && !tab.owner && !tab.temporary && !blank(tab)) closed.push({ url: tab.wc.getURL(), partition: tab.partition, label: tab.label });
   if (W.full === tab) W.full = null;
   if (offer?.tab === id) offer = null;
   if (W.grid?.includes(id)) {
@@ -668,6 +726,7 @@ function shortcut(input) {
   else if (key === '=' || key === '+') tab?.wc.setZoomLevel(Math.min(tab.wc.getZoomLevel() + 0.5, 5));
   else if (key === '-') tab?.wc.setZoomLevel(Math.max(tab.wc.getZoomLevel() - 0.5, -4));
   else if (key === 'd') commands.bookmark();
+  else if (key === 'b' && input.shift) commands.setting({ name: 'shelf', value: settings.get().shelf === false });
   else if (key === 'g' && input.shift) commands.grid();
   else if (key === 'p' && input.shift) focusAddress('>');
   else if (key === (MAC ? 'y' : 'h') || (key === 'h' && input.shift)) openPanel('history');
@@ -740,7 +799,7 @@ function pushHere() {
   W.timer = setTimeout(() => {
     W.timer = null;
     keepPicks();
-    if (!W.chrome || W.chrome.webContents.isDestroyed()) return;
+    if (!W.chrome || W.chrome.webContents.isDestroyed() || (process.env.PAIR_HIDDEN === '1' && testTabs.size)) return;
     const tab = tabs.get(W.active);
     W.chrome.webContents.send(
       'state',
@@ -752,21 +811,24 @@ function pushHere() {
         failed: tab?.failed ?? null,
         grid: W.grid,
         gridBy: W.gridBy,
+        single: !!W.single,
         pages: W.grid ? Math.ceil(W.gridAll.length / PER_PAGE) : 0,
         page: W.gridAt,
         light: light(),
         side: settings.get().side !== false,
+        pins: settings.get().pins ?? [],
         offer: offer?.tab === W.active ? { user: offer.user, host: offer.host, update: offer.update } : null,
         speed: tab?.speed ?? null,
         floating: !!tab?.floating,
         environments: environments(),
-        canSignIn: !!config.login,
+        canSignIn: !!config.login || Object.values(config.projects ?? {}).some((p) => p.login),
         connected: !!settings.get().connected,
         update: updater.state(),
         agents: [...new Set([...live.values()].map((a) => a.name))],
         sessions: [...live].map(([id, a]) => ({ id, ...a, tabs: [...tabs.values()].filter((t) => t.owner === id).length })),
         engine: engine(),
         engines: Object.entries(ENGINES).map(([id, [name]]) => ({ id, name })),
+        shelf: settings.get().shelf === false ? [] : listBookmarks().reverse().slice(0, 40),
         starred: !!tab && isBookmarked(tab.wc.getURL()),
         bookmarks: listBookmarks().slice(-12),
         recent: recent(),
@@ -782,6 +844,7 @@ function pushHere() {
           group: t.owner,
           failed: !!t.failed,
           size: W.grid ? (t.viewport?.width ?? null) : null,
+          tall: W.grid && isTest(t) ? (t.viewport?.height ?? null) : null,
           live: isTest(t),
           still: isStill(t),
           keep: keeps(t),
@@ -843,6 +906,7 @@ const commands = {
     W.area = { x: Math.round(a.x), y: Math.round(a.y), width: Math.round(a.width), height: Math.round(a.height) };
     W.cells = a.cells ?? {};
     arrange();
+    fitTest();
   },
   ready: () => {
     push();
@@ -985,6 +1049,7 @@ const commands = {
     const { response } = await dialog.showMessageBox(W.win, { type: 'question', message: L`Delete the profile ${p.label}?`, detail: L('Its tabs close and its sign-ins are erased. Saved passwords and bookmarks are kept.'), buttons: [L('Delete Profile'), L('Cancel')], defaultId: 1, cancelId: 1 });
     if (response) return;
     for (const t of ordered()) if (t.partition === p.partition) closeTab(t.id);
+    for (let i = closed.length; i--; ) if (closed[i].partition === p.partition) closed.splice(i, 1);
     await session.fromPartition(p.partition).clearData();
     dropProfile(id);
     push();
@@ -1000,7 +1065,10 @@ const commands = {
   },
   grid: ({ ids, by } = {}) => {
     if (ids) return setGrid(ids, 'tabs');
-    if (W.grid && !by) return setGrid(null);
+    if (W.grid && !by && !W.single) {
+      setGrid(null);
+      return fitTest();
+    }
     if (by) settings.set({ ...settings.get(), gridBy: by === 'profiles' ? 'profiles' : 'tabs' });
     if (settings.get().gridBy === 'profiles' && allProfiles().length > 1) return profileGrid();
     const all = visible(true).filter((t) => asleep.has(t.id) || !blank(t));
@@ -1052,12 +1120,13 @@ const commands = {
   signInAs: async ({ account }) => {
     const here = tabs.get(W.active);
     const base = here && isDev(here) && !blank(here) ? new URL(here.wc.getURL()).origin : config.defaultBase;
-    if (!config.login || !base) return { error: L('config.mjs has no login function.') };
+    const project = projectOf(base);
+    if (!project.login || !base) return { error: L('config.mjs has no login function.') };
     if (!goodAccount(account.trim())) return { error: L('That is not an account name.') };
     const partition = `persist:me-${account.trim().toLowerCase()}@@${new URL(base).host}`;
     const tab = newTab({ partition, label: account.trim() });
     try {
-      await signIn(tab, partition, account.trim(), base, here && !blank(here) ? new URL(here.wc.getURL()).pathname : '/');
+      await signIn(tab, { partition, account: account.trim(), base, project, path: here && !blank(here) ? new URL(here.wc.getURL()).pathname : '/' });
     } catch (e) {
       return { error: e.message };
     }
@@ -1101,8 +1170,8 @@ const commands = {
     if (last && !(tabs.has(id) && blank(t))) newTab({ partition: p.partition, label: p.label, isPrivate: p.isPrivate });
     closeTab(id);
   },
-  go: ({ url }) => {
-    let u = url.trim();
+  go: (to) => {
+    let u = addressOf(to).trim();
     if (/^\d{4,5}(\/|$)/.test(u)) u = `http://localhost:${u}`;
     else if (/^(localhost|127\.)/.test(u)) u = `http://${u}`;
     else if (!/^https?:\/\//.test(u)) u = /^[^\s/]+\.[a-z]{2,}(\/|$|:)/i.test(u) ? `https://${u}` : searchUrl(u, engine());
@@ -1176,6 +1245,24 @@ const commands = {
     if (tab) toggleBookmark(tab.wc.getURL(), tab.wc.getTitle());
     push();
   },
+  bookmarkMenu: (to) => {
+    const url = addressOf(to);
+    const act = (label, click) => ({ label, click: AsyncLocalStorage.bind(click) });
+    Menu.buildFromTemplate([
+      act(L('Open in New Tab'), () => commands.openNew({ url })),
+      act(L('Remove Bookmark'), () => commands.dropBookmark({ url })),
+      { type: 'separator' },
+      act(L('Hide the Bookmarks Bar'), () => commands.setting({ name: 'shelf', value: false }))
+    ]).popup({ window: W.win });
+  },
+  allBookmarks: ({ from = 0 }) => {
+    const rest = listBookmarks().reverse().slice(from, from + 200);
+    if (rest.length) Menu.buildFromTemplate(rest.map((b) => ({ label: (b.title || hostOf(b.url)).slice(0, 60).replaceAll('&', '&&'), click: AsyncLocalStorage.bind(() => commands.go({ url: b.url })) }))).popup({ window: W.win });
+  },
+  openNew: (to) => {
+    commands.new();
+    commands.go(to);
+  },
   find: ({ text, next, back }) => {
     const wc = tabs.get(W.active)?.wc;
     if (!wc) return;
@@ -1197,6 +1284,7 @@ const commands = {
     lang: settings.get().lang ?? 'system',
     engine: engine(),
     restore: settings.get().restore !== false,
+    shelf: settings.get().shelf !== false,
     sleep: sleepMinutes(),
     light: light(),
     pauseMedia: !!settings.get().pauseMedia,
@@ -1210,8 +1298,14 @@ const commands = {
     chromium: process.versions.chrome,
     update: updater.state()?.version ?? null
   }),
+  pinTool: ({ id, on }) => {
+    if (!['grid', 'people', 'light', 'ads', 'pip', 'side', 'theme', 'devtools'].includes(id)) return;
+    const rest = (settings.get().pins ?? []).filter((x) => x !== id);
+    settings.set({ ...settings.get(), pins: on ? [...rest, id] : rest });
+    push();
+  },
   setting: async ({ name, value }) => {
-    const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], lang: ['system', 'en', 'vi'], sleep: [0, 5, 10, 30, 60], pauseMedia: [true, false], side: [true, false] };
+    const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], lang: ['system', 'en', 'vi'], sleep: [0, 5, 10, 30, 60], pauseMedia: [true, false], side: [true, false], shelf: [true, false] };
     if (!allowed[name]?.includes(value)) return;
     settings.set({ ...settings.get(), [name]: value });
     if (name === 'theme') nativeTheme.themeSource = value;
@@ -1241,7 +1335,6 @@ const commands = {
     const now = await tab.wc.executeJavaScript(`(async () => { if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return 'off'; } const v = [...document.querySelectorAll('video')].filter((x) => x.readyState > 1).sort((a, b) => b.clientWidth - a.clientWidth)[0]; if (!v) return 'none'; v.disablePictureInPicture = false; await v.requestPictureInPicture(); return 'on'; })()`, true).catch((e) => e.message);
     if (now === 'none') notify(L('There is no video on this page'));
     else if (!['on', 'off'].includes(now)) notify(L`Picture in picture did not start: ${now}`);
-    tab.floating = now === 'on';
     push();
   },
   testTab: ({ partition, token }) => (ISOLATED ? openTestTab(`test-${partition}`, token) : null),
@@ -1253,7 +1346,15 @@ const commands = {
     tab.wc.loadURL(popup.url).catch(() => {});
     return popup.opener ?? null;
   },
-  testViewport: ({ token, size }) => tabs.get(testTabs.get(token))?.setViewport({ ...size, exact: true }),
+  testViewport: async ({ token, size }) => {
+    await tabs.get(testTabs.get(token))?.setViewport({ ...size, exact: true });
+    fitTest();
+    push();
+  },
+  testDownload: ({ partition, url }) => {
+    const i = testDownloads.findIndex((d) => d.partition === `test-${partition}` && d.url === url);
+    return i < 0 ? null : testDownloads.splice(i, 1)[0].done;
+  },
   testPermissions: ({ partition, list }) => {
     if (ISOLATED) testGrants.set(`test-${partition}`, new Set(list.map((p) => TEST_PERMISSIONS[p] ?? p)));
   },
@@ -1272,8 +1373,8 @@ const commands = {
     forget(url);
     push();
   },
-  dropBookmark: ({ url }) => {
-    dropBookmark(url);
+  dropBookmark: (to) => {
+    dropBookmark(addressOf(to));
     push();
   },
   downloads: () => listDownloads(),
@@ -1291,8 +1392,9 @@ const commands = {
   theme: async () => {
     const tab = tabs.get(W.active);
     if (!tab) return;
-    const now = await tab.cdp('Runtime.evaluate', { expression: `localStorage.getItem(${JSON.stringify(config.themeKey ?? 'theme')})`, returnByValue: true });
-    await tab.setTheme(now.result.value === 'dark' ? 'light' : 'dark');
+    const { themeKey = 'theme', themeValue } = projectOf(tab.wc.getURL());
+    const now = await tab.cdp('Runtime.evaluate', { expression: `localStorage.getItem(${JSON.stringify(themeKey)})`, returnByValue: true });
+    await tab.setTheme(now.result.value === (themeValue?.('dark') ?? 'dark') ? 'light' : 'dark');
   },
   pick,
   sendPick: ({ id, note }) => {
@@ -1453,14 +1555,14 @@ async function view(tab, settled) {
 function installMcp() {
   const command = process.env.APPIMAGE ?? process.execPath;
   const script = app.isPackaged ? join(HOME, 'mcp.mjs') : join(ROOT, 'src', 'mcp', 'server.mjs');
-  if (app.isPackaged) for (const name of ['mcp.mjs', 'playwright.mjs']) copyFileSync(join(ROOT, 'dist', name), join(HOME, name));
+  if (app.isPackaged) for (const name of ['mcp.mjs', 'playwright.mjs', 'playwright-test.mjs']) copyFileSync(join(ROOT, 'dist', name), join(HOME, name));
   writeFileSync(LAUNCH, JSON.stringify({ command, args: app.isPackaged ? [] : [ROOT] }));
   return setups(command, script, process.platform === 'win32');
 }
 
-function signIn(tab, partition, account, base, path) {
+function signIn(tab, { partition, account, base, path, project }) {
   const url = new URL(path, base).href;
-  return config.login({
+  return project.login({
     account,
     base,
     url,
@@ -1471,9 +1573,60 @@ function signIn(tab, partition, account, base, path) {
       prepare(`persist:${id}`, true);
       return session.fromPartition(`persist:${id}`).fetch(input, { credentials: 'include', ...init });
     },
-    devServer
+    devServer,
+    totp: (source = project.totp) => totp(typeof source === 'function' ? source(account) : source),
+    act: async (steps) => {
+      const { failed } = await tab.perform(steps);
+      if (failed) throw new Error(`sign-in step ${failed.step} (${failed.do}): ${failed.error}`);
+    }
   });
 }
+
+const signedOut = (url, project) => {
+  if (typeof project.signedOut === 'function') return !!project.signedOut(url);
+  const path = new URL(url).pathname;
+  return project.signedOut instanceof RegExp ? path.search(project.signedOut) >= 0 : /\/(log-?in|sign-?in)\b/i.test(path);
+};
+async function signInAgain(tab, url) {
+  const s = tab.signedAs;
+  if (!s || !/^https?:/.test(url) || new URL(url).origin !== new URL(s.base).origin || signedOut(url, s.project) || !signedOut(tab.wc.getURL(), s.project)) return null;
+  tab.signingIn = true;
+  try {
+    await signIn(tab, { ...s, path: url });
+    if (signedOut(tab.wc.getURL(), s.project)) throw new Error(`the session of ${s.account} ended and signing in again did not work`);
+    check(tab.wc.getURL());
+  } catch (e) {
+    if (!tab.wc.isDestroyed() && !agentMayOpen(tab.wc.getURL())) closeTab(tab.id);
+    throw e;
+  } finally {
+    tab.signingIn = false;
+    if (!tab.wc.isDestroyed()) tab.done = { start: tab.wc.getURL(), steps: [] };
+  }
+  return 'the session had ended, signed in again';
+}
+async function visit(tab, url) {
+  const r = await tab.open(url);
+  const note = await signInAgain(tab, url);
+  return note ? { ...(await tab.open(url)), note } : r;
+}
+
+function keepResult(client, r) {
+  client.results ??= new Map();
+  client.results.delete(r.name);
+  client.results.set(r.name, r);
+  if (client.results.size > 200) client.results.delete(client.results.keys().next().value);
+}
+async function recorded(client, name, work) {
+  try {
+    return await work();
+  } catch (e) {
+    keepResult(client, { name, ok: false, about: e.message, items: [], pictures: [] });
+    throw e;
+  }
+}
+const stampDir = (kind) => join(SHOTS, `${kind}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+const projectFor = (tab, base) => projectOf(base ?? tab?.wc.getURL() ?? config.defaultBase);
+const flows = flowStore(FLOWS);
 
 const tools = {
   session(client, { title, helper, status, since }) {
@@ -1489,8 +1642,9 @@ const tools = {
     push();
     return {};
   },
-  async login_as(client, { account, base = config.defaultBase, path = '/' }) {
-    if (!config.login) throw new Error('config.mjs has no login function');
+  async login_as(client, { account, project: named, base = named ? projectNamed(named).base : config.defaultBase, path = '/' }) {
+    const project = base ? { ...projectOf(base), ...(named && { ...projectNamed(named), name: named }) } : config;
+    if (!project.login) throw new Error('config.mjs has no login function');
     if (!base) throw new Error('pass base, or set defaultBase in config.mjs');
     check(new URL(path, base).href);
     if (!goodAccount(account)) throw new Error('account may only hold letters, digits, spaces and _ . @ + -');
@@ -1500,12 +1654,16 @@ const tools = {
     const tab = current ?? agentTab(client, { partition, label: account });
     try {
       tab.signingIn = true;
-      const result = await signIn(tab, partition, account, base, path);
+      const signedAs = { partition, account, base, path, project };
+      const result = await signIn(tab, signedAs);
+      tab.signedAs = signedAs;
+      tab.done = { start: tab.wc.getURL(), steps: [] };
       tab.signingIn = false;
       check(tab.wc.getURL());
       return { login: result?.reused ? 'reused session' : 'signed in', ...(await view(tab)) };
     } catch (e) {
       tab.signingIn = false;
+      tab.done = null;
       if (!current || !agentMayOpen(tab.wc.getURL())) closeTab(tab.id);
       throw e;
     }
@@ -1515,8 +1673,9 @@ const tools = {
     const full = current && url.startsWith('/') ? new URL(url, current.wc.getURL()).href : url;
     check(full);
     const tab = !current || fresh ? agentTab(client, { partition: current?.partition ?? `agent-${client.id}`, label: current?.label ?? 'not signed in' }) : current;
-    const r = await tab.open(full);
-    return { ...(await view(tab, r)), requests: tab.listRequests({ since: r.mark }).map((x) => `${x.op} ${x.status}`), mark: r.mark };
+    if (tab !== current && tab.partition === current?.partition) tab.signedAs = current.signedAs;
+    const r = await visit(tab, full);
+    return { ...(r.note && { session: r.note }), ...(await view(tab, r)), requests: tab.happened(r.mark), mark: r.mark };
   },
   async snapshot(client, { tab, root, max_chars: maxChars, max_rows: maxRows }) {
     const t = readable(client, tab);
@@ -1527,7 +1686,11 @@ const tools = {
   async act(client, { tab, steps, timeout }) {
     const t = writable(client, tab);
     const before = new Set(mine(client));
+    const from = t.wc.getURL();
     const result = await t.act(steps, { timeout });
+    const leaving = [...steps, ...(t.done?.steps.slice(-steps.length) ?? [])].some((s) => /log ?-?out|sign ?-?out|đăng xuất/i.test(JSON.stringify(s.target ?? '')));
+    const again = leaving ? null : await signInAgain(t, from);
+    if (again) result.session = `${again}, now at the page where these steps began. Repeat them if they did not finish`;
     const opened = mine(client).filter((x) => !before.has(x));
     return { ...result, ...(opened.length && { opened_tabs: opened.map((x) => ({ tab: x.id, url: x.wc.getURL() })) }) };
   },
@@ -1541,11 +1704,109 @@ const tools = {
     const list = readable(client, tab).listRequests({ since, operation, body, all });
     return { total: list.length, requests: list.slice(-limit) };
   },
+  async check(client, { url, tab: id, themes, widths = [1440, 390], data, name }) {
+    const current = id ? writable(client, id) : mine(client).at(-1);
+    const full = url && (current && url.startsWith('/') ? new URL(url, current.wc.getURL()).href : url);
+    if (!full && (!current || blank(current) || current.failed)) throw new Error('pass a url, or open a page first');
+    check(full ?? current.wc.getURL());
+    const t = current ?? agentTab(client, { partition: `agent-${client.id}`, label: 'not signed in' });
+    const began = Date.now();
+    const wanted = themes ?? (full ? ['light', 'dark'] : null);
+    const address = full ?? t.wc.getURL();
+    const project = projectOf(address);
+    const { themeKey = 'theme' } = project;
+    const key = JSON.stringify(themeKey);
+    let kept;
+    let opened = false;
+    const load = async (theme) => {
+      let r;
+      if (full && !opened) r = await visit(t, full);
+      opened = true;
+      if (!theme) return r ?? { mark: t.loadedAt ?? 0, settled: true };
+      kept ??= { value: (await t.evaluate(`localStorage.getItem(${key})`)).value, scheme: t.features?.['prefers-color-scheme'] };
+      const mark = r && r.note ? t.mark() : (r?.mark ?? t.mark());
+      if (r && kept.value === null && theme === 'light' && !t.features?.['prefers-color-scheme']) {
+        await t.media({ 'prefers-color-scheme': theme });
+        await t.evaluate(`localStorage.setItem(${key}, ${JSON.stringify(project.themeValue?.(theme) ?? theme)})`);
+        const looks = (await t.inAudit('find')).background;
+        if (/^#[c-f]/i.test(looks)) return { ...r, mark, ...(await t.settle(3000)) };
+      }
+      return { mark, ...(await t.setTheme(theme)), ...(r?.note && { note: r.note }) };
+    };
+    const restore = wanted && (async () => {
+      if (!kept) return;
+      await t.evaluate(kept.value === null ? `localStorage.removeItem(${key})` : `localStorage.setItem(${key}, ${JSON.stringify(kept.value)})`);
+      await t.media({ 'prefers-color-scheme': kept.scheme ?? '' });
+      await t.reload();
+      await t.settle(undefined, { fresh: true });
+    });
+    const states = data === true ? STATES : data;
+    const { pathname, host, search, hash } = new URL(withoutSecrets(address));
+    const title = name ?? `${host}${pathname}${search}${hash}`;
+    const r = await recorded(client, title, () => runCheck(t, { load, wanted: full, themes: wanted, widths, data: states, dir: stampDir('check'), restore }));
+    check(t.wc.getURL());
+    const locked = !!full && !signedOut(full, project) && signedOut(t.wc.getURL(), project);
+    keepResult(client, { name: title, ok: r.ok && !locked, about: r.tried, items: [...r.all, ...r.notes.map((text) => ({ text }))], pictures: r.pictures });
+    return { report: [`${pathname}: ${r.lines[0]}, ${((Date.now() - began) / 1000).toFixed(1)} s`, ...r.lines.slice(1)].join('\n') };
+  },
+  async save_flow(client, { name, tab: id, start, steps }) {
+    const t = writable(client, id);
+    const from = start ? new URL(start, t.wc.getURL()).href : t.done?.start;
+    const list = steps ? await Promise.all(steps.map(async (s) => ({ ...s, ...(await t.lasting(s)) }))) : t.done?.steps;
+    if (!from || !list?.length) throw new Error('nothing to save: open a page and act on it first, or pass start and steps');
+    if (JSON.stringify(list).match(/"(?:target|to)":(?:"e\d+"|\{"ref")/)) throw new Error('a step uses a ref that is gone from the page: give that target as role + name, label or css');
+    check(from);
+    const at = new URL(withoutSecrets(from));
+    const project = projectFor(t, from).name;
+    const flow = { start: at.pathname + at.search + at.hash, base: at.origin, steps: withoutSecretValues(list) };
+    await flows.save(project, name, flow);
+    const vars = variablesOf(flow);
+    return { report: `saved "${name}" for ${project}: starts at ${flow.start}, ${flow.steps.length} steps${vars.length ? `, vars: ${vars.join(', ')}` : ''}` };
+  },
+  async run_flow(client, { name, vars, base, tab: id }) {
+    const current = id ? writable(client, id) : mine(client).at(-1);
+    const project = projectFor(current && !blank(current) ? current : null, base).name;
+    if (!name) {
+      const list = await flows.all(project);
+      return { report: list.length ? list.map((f) => `${f.name}: ${f.steps.length} steps from ${f.start}${variablesOf(f).length ? `, vars: ${variablesOf(f).join(', ')}` : ''}`).join('\n') : `no flow is saved for ${project}` };
+    }
+    const owners = await flows.owners(name);
+    const flow = await flows.read(!owners.includes(project.replace(/[^\p{L}\p{N}_.-]/gu, '_')) && owners.length === 1 ? owners[0] : project, name);
+    const { start, steps } = filled(flow, vars);
+    const url = new URL(start, base ?? (current && /^https?:/.test(current.wc.getURL()) ? current.wc.getURL() : flow.base)).href;
+    check(url);
+    const t = current ?? agentTab(client, { partition: `agent-${client.id}`, label: 'not signed in' });
+    const began = Date.now();
+    const title = base ? `${name}, ${new URL(url).host}` : name;
+    const visited = await recorded(client, title, () => visit(t, url));
+    const { done, failed } = await t.perform(steps);
+    check(t.wc.getURL());
+    const took = `${((Date.now() - began) / 1000).toFixed(1)} s`;
+    const errors = [...new Set(t.errors.filter((e) => e.seq > visited.mark).map((e) => `${e.kind}: ${e.text.split('\n')[0].slice(0, 200)}`))].slice(0, 4);
+    const lines = [failed ? `"${name}" failed at step ${failed.step} of ${steps.length}, ${took}` : `"${name}" passed, ${steps.length} steps, ${took}`];
+    if (visited.note) lines.push(`note: ${visited.note}`);
+    const shot = await t.shot({ path: join(stampDir('flow'), 'page.png') }).catch(() => null);
+    if (failed) lines.push(`${stepText(flow.steps[failed.step - 1])}: ${failed.error}`, `at ${t.wc.getURL()}`);
+    else for (const d of done.filter((x) => x.read !== undefined)) lines.push(`step ${d.step} read: ${d.read.slice(0, 300)}`);
+    lines.push(...errors.map((e) => `- ${e}`));
+    if (failed && shot) lines.push(`screenshot: ${shot}`);
+    keepResult(client, { name: title, ok: !failed, about: lines[0], items: lines.slice(1).filter((l) => !l.startsWith('screenshot')).map((text) => ({ text })), pictures: shot ? [{ label: name, path: shot }] : [] });
+    return { report: lines.join('\n') };
+  },
+  async report(client, { title }) {
+    const results = [...(client.results?.values() ?? [])];
+    if (!results.length) throw new Error('nothing to report yet: run check or run_flow first');
+    const dir = stampDir('report');
+    await mkdir(dir, { recursive: true });
+    const r = await writeReport(join(dir, 'report.html'), { title, results: redact(results) });
+    return { report: `${r.passed} passed, ${r.failed} failed: ${r.path}` };
+  },
   async console_errors(client, { tab, since = 0 }) {
     const t = readable(client, tab);
     const overlay = await t.call('overlay').catch(() => []);
     const errors = t.errors.filter((e) => e.seq > since).slice(-40);
-    return { errors: errors.map((e) => ({ kind: e.kind, text: e.text, ...(e.count > 1 && { count: e.count }) })), ...(overlay.length && { overlay }) };
+    const places = await Promise.all(errors.map(placeOf));
+    return { errors: errors.map((e, i) => ({ kind: e.kind, text: e.text, ...(places[i] && { at: places[i] }), ...(e.count > 1 && { count: e.count }) })), ...(overlay.length && { overlay }) };
   },
   async screenshot(client, { tab, path, target, full, widths, theme }) {
     const t = widths || theme ? writable(client, tab) : readable(client, tab);
@@ -1600,8 +1861,7 @@ const tools = {
     const t = writable(client, tab);
     if (blank(t) || t.failed) throw new Error('no page is loaded in this tab, open a page first');
     check(t.wc.getURL());
-    t.wc.reload();
-    await sleep(200);
+    await t.reload();
     await t.settle(undefined, { fresh: true });
     const { value } = await t.evaluate(MEASURE);
     await t.cdp('Performance.enable');
@@ -1614,8 +1874,9 @@ const tools = {
     if (blank(t) || t.failed) throw new Error('no page is loaded in this tab, open a page first');
     check(t.wc.getURL());
     const size = t.viewport;
-    const key = JSON.stringify(config.themeKey ?? 'theme');
+    const key = JSON.stringify(projectOf(t.wc.getURL()).themeKey ?? 'theme');
     const kept = themes && (await t.evaluate(`localStorage.getItem(${key})`)).value;
+    const scheme = t.features?.['prefers-color-scheme'] ?? '';
     const results = [];
     try {
       for (const theme of themes ?? [null]) {
@@ -1632,15 +1893,42 @@ const tools = {
       if (widths) await t.setViewport(size);
       if (themes) {
         await t.evaluate(kept === null ? `localStorage.removeItem(${key})` : `localStorage.setItem(${key}, ${JSON.stringify(kept)})`);
-        t.wc.reload();
-        await sleep(200);
+        await t.media({ 'prefers-color-scheme': scheme });
+        await t.reload();
         await t.settle(undefined, { fresh: true });
       }
     }
     const same = themes?.length > 1 && new Set(results.map((r) => r.background)).size === 1;
     return { url: t.wc.getURL(), results, ...(same && { note: 'the page background is the same in both themes: the theme may not have switched, check themeKey in config.mjs' }) };
   },
-  compare: (_client, { before, after }) => compare(before, after),
+  async compare(client, { before, after, width = 1440 }) {
+    const isPage = (x) => /^t\d+$|^https?:|^\//.test(x) && !/\.png$/i.test(x);
+    if (!isPage(before) && !isPage(after)) return compare(before, after);
+    if (!isPage(before) || !isPage(after)) throw new Error('compare two .png files, or two pages (address or tab id)');
+    const here = mine(client).at(-1);
+    const address = (x) => (x.startsWith('/') ? new URL(x, here?.wc.getURL()).href : x);
+    [before, after].filter((x) => !/^t\d+$/.test(x)).forEach((x) => check(address(x)));
+    const seen = [];
+    const sizes = new Map();
+    let spare = null;
+    try {
+      for (const x of [before, after]) {
+        const t = /^t\d+$/.test(x) ? writable(client, x) : (spare ??= agentTab(client, { partition: here?.partition ?? `agent-${client.id}`, label: here?.label ?? 'not signed in' }));
+        if (t === spare && here) t.signedAs = here.signedAs;
+        if (!sizes.has(t)) sizes.set(t, t.viewport);
+        await t.setViewport({ width, height: 900 });
+        if (t === spare) await visit(t, address(x));
+        else await t.settle(5000);
+        check(t.wc.getURL());
+        seen.push(await t.roles());
+      }
+    } finally {
+      for (const [t, size] of sizes) if (t !== spare) await t.setViewport(size).catch(() => {});
+      if (spare) closeTab(spare.id, true);
+    }
+    const r = compareRoles(...seen);
+    return { report: [r.lines.length ? `${r.lines.length} differences at ${width} px, first → second. ${r.same} kinds of element look the same` : `both pages use the same styles at ${width} px (${r.same} kinds of element)`, ...r.lines.map((l) => `- ${l}`)].join('\n') };
+  },
   async tabs(client) {
     await refreshServers();
     const list = [...tabs.values()].filter((t) => !t.private && (t.owner ? t.owner === client.id : agentMayOpen(t.wc.getURL())));
@@ -1654,7 +1942,7 @@ const tools = {
 };
 
 const bringUp = (w = main) => {
-  if (!w.win) return;
+  if (!w.win || QUIET) return;
   app.dock?.show();
   w.win.show();
   w.win.focus();
@@ -1686,6 +1974,7 @@ function openShell(title, show = true) {
   const hidden = process.env.PAIR_HIDDEN === '1' || away;
   W.win = new BaseWindow({ width: 1680, height: 1000, minWidth: 900, minHeight: 600, title, icon: join(ROOT, 'assets', 'icon.png'), show: show && !hidden && here() === main, ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } } : { titleBarStyle: 'hidden', titleBarOverlay: true, autoHideMenuBar: true }) });
   const { win } = here();
+  if (QUIET) silence(win);
   const w = here();
   const paintTitleBar = () => win.setTitleBarOverlay({ color: nativeTheme.shouldUseDarkColors ? '#12101c' : '#e9e7f3', symbolColor: nativeTheme.shouldUseDarkColors ? '#efecfb' : '#1c1830', height: 40 });
   if (!MAC) {
@@ -1693,8 +1982,6 @@ function openShell(title, show = true) {
     nativeTheme.on('updated', paintTitleBar);
   }
   if (away) {
-    const { bounds } = screen.getPrimaryDisplay();
-    W.win.setPosition(bounds.x + bounds.width - 1, bounds.y + bounds.height - 1);
     W.win.setIgnoreMouseEvents(true);
     W.win.showInactive();
   }

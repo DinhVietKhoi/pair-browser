@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createServer as createSecure } from 'node:https';
@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { chromium } from 'playwright-core';
@@ -34,6 +35,9 @@ async function agent() {
   };
   return { call, close: () => c.close(), read: async (id) => (await call('evaluate', { script: `document.getElementById('${id}').textContent` })).json().value };
 }
+if (!process.env.CI) process.env.PAIR_HIDDEN = 'away';
+const windowed = process.env.CI || process.env.PAIR_WINDOW ? false : 'opens a window: runs in CI, or with PAIR_WINDOW=1';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (what, fn) => {
   for (const end = Date.now() + 10_000; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) if (await fn()) return;
   throw new Error(`waited 10 s for ${what}`);
@@ -113,6 +117,24 @@ test('confirm boxes are dismissed unless the step accepts', async () => {
   assert.equal(await a.read('said'), 'deleted');
 });
 
+test('a hidden browser shows nothing for a confirm box or full screen', { skip: process.platform !== 'darwin' && 'asks macOS which windows are on screen' }, async () => {
+  const look = `ObjC.import('CoreGraphics'); ObjC.import('Foundation'); let n = 0; const seen = []; const end = Date.now() + ${process.env.CI ? 15000 : 4000};
+    while (Date.now() < end) { n++; for (const w of ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))) if (w.kCGWindowOwnerName === 'Electron' && w.kCGWindowAlpha > 0) seen.push(w.kCGWindowBounds.Width + 'x' + w.kCGWindowBounds.Height); delay(0.01); }
+    JSON.stringify({ n, seen: [...new Set(seen)] })`;
+  const looking = promisify(execFile)('osascript', ['-l', 'JavaScript', '-e', look]);
+  await sleep(700);
+  await a.call('evaluate', { script: `document.body.insertAdjacentHTML('beforeend', '<button id="wide" onclick="document.documentElement.requestFullscreen().then(() => (this.textContent = String(!!document.fullscreenElement)))">Wide</button>')` });
+  await a.call('act', { steps: [{ do: 'click', target: '#ask' }] });
+  const r = await a.call('act', { steps: [{ do: 'click', target: '#wide' }] });
+  assert.ok(r.json().ok, r.text);
+  await sleep(500);
+  assert.equal(await a.read('wide'), 'true');
+  await a.call('evaluate', { script: 'document.exitFullscreen()' });
+  const { n, seen } = JSON.parse((await looking).stdout);
+  assert.ok(n > 20, `looked ${n} times`);
+  assert.deepEqual(seen, []);
+});
+
 test('REST mocks, offline and measuring', async () => {
   const load = async () => {
     await a.call('act', { steps: [{ do: 'click', target: '#rest' }] });
@@ -182,7 +204,7 @@ test('Playwright scripts keep their time zone, permissions, popups and offline m
   }
 });
 
-test('watching a script does not move its clicks or change its page size', async () => {
+test('watching a script does not move its clicks or change its page size', { skip: windowed }, async () => {
   process.env.PAIR_HOME = home;
   if (process.env.CI) process.env.PAIR_ARGS = '--no-sandbox';
   const { launch } = await import('../src/playwright.mjs');
@@ -208,6 +230,84 @@ test('watching a script does not move its clicks or change its page size', async
     }
   } finally {
     await browser.close();
+  }
+});
+
+test('the window never enlarges the page of a script', { skip: windowed }, async () => {
+  process.env.PAIR_HOME = home;
+  const args = process.env.PAIR_ARGS;
+  const port = 9387;
+  process.env.PAIR_ARGS = [process.env.CI && '--no-sandbox', `--inspect=${port}`].filter(Boolean).join(' ');
+  const { launch } = await import('../src/playwright.mjs');
+  const browser = await launch(chromium, { headless: false });
+  let ws;
+  try {
+    ws = new WebSocket((await (await fetch(`http://127.0.0.1:${port}/json`)).json())[0].webSocketDebuggerUrl);
+    await new Promise((r, no) => ((ws.onopen = r), (ws.onerror = no)));
+    const waiting = new Map();
+    ws.onmessage = (m) => {
+      const d = JSON.parse(m.data);
+      waiting.get(d.id)?.(d.result);
+    };
+    const main = async (code) => {
+      const expression = `(async () => { const { BaseWindow } = process.getBuiltinModule('module').createRequire(${JSON.stringify(join(ROOT, 'package.json'))})('electron'); const win = BaseWindow.getAllWindows()[0]; const ui = win.contentView.children.find((v) => v.webContents.getURL().includes('ui/index.html')); return ${code}; })()`;
+      const r = await new Promise((done) => {
+        const id = waiting.size + 1;
+        waiting.set(id, done);
+        ws.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+      });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description);
+      return r.result.value;
+    };
+    const ui = (code) => main(`await ui.webContents.executeJavaScript(${JSON.stringify(code)})`);
+    const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    await page.goto(base);
+    await page.evaluate(() => addEventListener('mousedown', (e) => (window.hit = [e.clientX, e.clientY])));
+    const look = async (what, width, height) => {
+      let seen;
+      await until(`${what}: the picture to be ${width} wide`, async () => {
+        seen = await ui(`[...document.querySelectorAll('.cell .view img.live')].filter((i) => i.naturalWidth && i.clientWidth).map((i) => ({ shown: i.getBoundingClientRect().width, tall: i.getBoundingClientRect().height, file: i.naturalWidth / devicePixelRatio, reach: i.parentElement.scrollHeight }))`);
+        return seen.length === 1 && Math.abs(seen[0].file - width) < 1 && Math.abs(seen[0].shown - width) < 1;
+      }).catch((e) => assert.fail(`${e.message}: ${JSON.stringify(seen)}`));
+      assert.ok(Math.abs(seen[0].tall - height) < 1 && seen[0].reach >= height - 1, `${what}: ${JSON.stringify(seen)}`);
+      await page.mouse.click(width - 40, height - 40);
+      assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight, ...window.hit]), [width, height, width - 40, height - 40], what);
+      const shot = await page.screenshot();
+      assert.deepEqual([shot.readUInt32BE(16), shot.readUInt32BE(20)], [width, height], what);
+    };
+    await main('(win.setContentSize(1700, 940), 0)');
+    await look('large window', 1440, 900);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await look('phone size', 390, 844);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await look('back to a computer size', 1440, 900);
+    await main('(win.setContentSize(1680, 1000), 0)');
+    if (await ui('!state.single')) await ui(`pair.cmd('grid').then(() => pair.cmd('activate', { id: state.tabs[0].id }))`);
+    await sleep(500);
+    await ui(`(window.flips = 0, new MutationObserver(() => window.flips++).observe(document.body, { attributeFilter: ['class'] }), 0)`);
+    await sleep(1500);
+    assert.ok((await ui('window.flips')) < 3, 'the window switches back and forth');
+    await main('(win.setContentSize(1000, 700), 0)');
+    await look('small window', 1440, 900);
+    if (await ui('!state.single')) await ui(`pair.cmd('grid').then(() => pair.cmd('activate', { id: state.tabs[0].id }))`);
+    await look('opened in a small window', 1440, 900);
+    const second = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+    await second.goto(base);
+    for (const id of await ui('state.tabs.map((t) => t.id)')) {
+      await ui(`pair.cmd('activate', { id: '${id}' })`);
+      await look(`switched to ${id}`, 1440, 900);
+    }
+    if (await ui('state.single')) await ui(`pair.cmd('grid')`);
+    await until('both pages side by side', async () => (await ui('state.grid?.length')) === 2);
+    await until('both to shrink into their cells', async () => {
+      const all = await ui(`[...document.querySelectorAll('.cell .view img.live')].map((i) => [i.naturalWidth && i.getBoundingClientRect().width / 1440, i.getBoundingClientRect().right <= i.parentElement.getBoundingClientRect().right + 1])`);
+      return all.length === 2 && all.every(([k, inside]) => k > 0 && k < 1 && inside);
+    });
+  } finally {
+    ws?.close();
+    await browser.close();
+    if (args === undefined) delete process.env.PAIR_ARGS;
+    else process.env.PAIR_ARGS = args;
   }
 });
 
@@ -272,7 +372,7 @@ test('a missing element names the closest ones, and REST requests are found by a
   const miss = async (target) => (await a.call('act', { steps: [{ do: 'click', target }], timeout: 600 })).text;
   assert.match(await miss({ role: 'button', name: 'Delete it' }), /element not found\. Closest on the page: \[e\d+\] button \\*"Delete/);
   assert.doesNotMatch(await miss({ text: 'zzqqxx' }), /Closest/);
-  await a.call('act', { steps: [{ do: 'click', target: '#rest' }] });
+  assert.match((await a.call('act', { steps: [{ do: 'click', target: '#rest' }] })).text, /"requests":\["GET \/api\/items 200"/);
   assert.match((await a.call('requests', { operation: '/api/items' })).text, /GET http[^"]*\/api\/items/);
   assert.doesNotMatch((await a.call('requests', { operation: '/api/nothing' })).text, /\/api\/items/);
 });

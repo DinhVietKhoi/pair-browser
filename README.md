@@ -59,7 +59,7 @@ It has no extensions and plays no Netflix. See [what it does not do](#what-it-do
 ## For everyday browsing
 
 - **English and Vietnamese**, following the language of your computer. Change it in **Settings > General > Language**.
-- **Tools** in the bar lists the grid, ad blocking, picture in picture, the side panel and more, each with a line that says what it does.
+- **Tools** in the bar lists the grid, ad blocking, picture in picture, the side panel and more, each with a line that says what it does. Pin the ones you use and their icons stay in the bar.
 - **Block ads** is a switch in Tools. It covers YouTube too, with the open source Ghostery engine and public filter lists. Your dev hosts are left alone.
 - **Saved passwords** are encrypted with the system keychain, filled after your first click or key press on the page, and imported from a CSV file of another browser. Agents never get them.
 - **Dangerous sites** on public phishing and malware lists are stopped before they load.
@@ -69,7 +69,7 @@ It has no extensions and plays no Netflix. See [what it does not do](#what-it-do
 - **Sync** keeps bookmarks, tab sets, environments and profile names the same on your computers through a folder in your own iCloud, Google Drive, Dropbox or OneDrive. There is no account and no server. Passwords, sign-ins and history are not synced, and the files in that folder are not encrypted.
 - **Address bar**: `@yt cats` searches YouTube (also `@gh`, `@maps`, `@img`, `@wiki`, `@npm`, `@mdn`, `@so`), `12*3.5` shows the result, and `>` lists every command: another search engine, video speed, save as PDF, copy a link without tracking, close duplicate tabs.
 - **Reading view** shows only the article. **Translate with Google** opens a translated copy; it sends the page address to Google, so it is off for private profiles and dev sites.
-- Drag tabs to reorder them, private tabs, history (⌘Y), downloads (⌘J), bookmarks with import from Chrome, Brave, Cốc Cốc and Edge, find in page, picture in picture, full-page screenshots, color picker, per-site data clearing, permission prompts, and pop-ups only after a click.
+- Drag tabs to reorder them, private tabs, history (⌘Y), downloads (⌘J), bookmarks in a bar under the address (⇧⌘B hides it) with import from Chrome, Brave, Cốc Cốc and Edge, find in page, picture in picture, full-page screenshots, color picker, per-site data clearing, permission prompts, and pop-ups only after a click.
 - On ordinary sites the dev panel disappears and nothing is recorded.
 
 ## Memory
@@ -169,14 +169,18 @@ On Windows and Linux use Ctrl; history is Ctrl+H. DevTools is Ctrl+Shift+I.
 | `inspect` | Component, `file:line`, styles and size of an element |
 | `open`, `login_as`, `tabs`, `close` | Tabs and test accounts |
 | `act` | A list of clicks, typing, selects, key presses, drags, file uploads and answers to confirm boxes in one call, with steps that wait for something or read text and table rows |
-| `audit` | Low contrast, controls without a name, cut-off text, sideways scrolling and focus you cannot see, in light and dark and at several widths |
+| `check` | One call looks over a page in light and dark, on a computer and a phone. At most 15 lines: sideways scroll, clipped text, columns out of line, low contrast, console errors, failed requests, each with `file:line` on a dev server and a crop. `data: true` repeats it with empty, very long, many, missing, failing and slow data |
+| `save_flow`, `run_flow` | Keep the steps the agent just did under a name and run them again. Passwords are never saved |
+| `report` | One HTML page with every check and flow, passed or failed, with pictures |
+| `audit` | The details behind `check`, and keyboard focus you cannot see |
 | `snapshot`, `wait_for` | Read the page, wait for something |
 | `requests`, `console_errors` | GraphQL and REST traffic, filtered by operation name or address, and errors |
-| `mock_response` | Fake GraphQL or REST responses |
+| `mock_response` | Fake GraphQL or REST responses, or real ones made empty, long, many or incomplete |
 | `evaluate` | Run JavaScript in the agent's own tab |
 | `emulate` | Slow network or CPU, offline, time zone, reduced motion |
 | `measure` | Load times, layout shift, blocking time, memory, DOM size |
-| `screenshot`, `viewport`, `compare` | Images, sizes and before / after |
+| `screenshot`, `viewport` | Images and sizes |
+| `compare` | Two screenshots pixel by pixel, or two pages by role: fonts, spacing, sizes and colours of headings, buttons, fields, tags and tables |
 
 Agents act only in their own tabs. Of yours, they can read the ones on hosts in `agentHosts`; everything else you browse is invisible to them. Tabs of a `private` profile are closed to them.
 
@@ -186,7 +190,19 @@ Files to upload must be in the temp folder, `shotsDir` or a folder listed in `fi
 
 Add `--isolated` to the MCP command and each agent session gets its own hidden browser with empty cookies, deleted when the session ends. Several agents can then test at once. Add `--show` to watch. `config.mjs` still applies; saved profiles and their sign-ins do not.
 
-Playwright scripts run in it too. The file is in the app's data folder after the first start:
+### Your Playwright tests
+
+Run the tests a project already has, from the folder of that project. No spec changes and nothing is added to the project:
+
+```sh
+node "<data folder>/playwright-test.mjs" e2e/login.spec.ts --workers 5
+```
+
+It takes the same arguments as `playwright test` and uses the project's own config, `webServer`, reporters and `@playwright/test`. Each worker gets its own hidden Pair Browser; add `--headed` to watch. When a script of the project starts the tests, set `NODE_OPTIONS="--import=file:///<data folder>/playwright-test.mjs"` instead (write spaces in the path as `%20`).
+
+Only `chromium` projects run in Pair Browser; `firefox` and `webkit` start as usual. Video is not recorded, and a trace holds the steps of the test but not the page. HTTP credentials, proxy and client certificates are not supported and stop the test with a message. A fake clock is shared by the contexts that are open at the same time.
+
+Your own scripts can start it too:
 
 ```js
 import { launch } from '<data folder>/playwright.mjs';
@@ -194,7 +210,9 @@ const browser = await launch(chromium); // instead of chromium.launch()
 const context = await browser.newContext();
 ```
 
-Pages are ordinary Playwright pages. Contexts support cookies, routes, init scripts, events and `waitForEvent`, popups, permissions, offline mode, `storageState`, `request`, time zone, locale, viewport, device scale, `ignoreHTTPSErrors` and `baseURL`. An option that is not supported, such as video, throws an error instead of being ignored. There is no tracing.
+Pages are ordinary Playwright pages. An option that is not supported, such as video, throws an error instead of being ignored.
+
+Both files are in the app's data folder after the first start: `~/Library/Application Support/pair-browser` on macOS, `%APPDATA%\pair-browser` on Windows, `~/.config/pair-browser` on Linux.
 
 ## Configure
 
@@ -205,6 +223,8 @@ Without configuration agents can open localhost only. To allow other hosts, bloc
 | macOS | `~/Library/Application Support/pair-browser/config.mjs` |
 | Windows | `%APPDATA%\pair-browser\config.mjs` |
 | Linux | `~/.config/pair-browser/config.mjs` |
+
+`projects` holds a sign-in for each site, with 2FA codes when it needs them. When a session ends, the agent's next page signs in again by itself. Flows are saved in `flows` next to `config.mjs`, one folder for each project.
 
 That file runs as code inside the app, so keep it to code you trust. It lives outside this repository, which keeps your hosts and accounts out of git.
 

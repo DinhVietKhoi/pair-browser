@@ -133,6 +133,17 @@ test('agents see dev tabs but not other sites the user has open', async () => {
 test('bookmarks, history suggestions and find in page', async () => {
   await cmd('bookmark');
   await until('star', async () => (await state()).starred);
+  await until('the bookmarks bar', () => ui("!$('shelf').hidden && document.querySelectorAll('#shelf > div button').length === 1"));
+  assert.equal(await ui("$('shelf').lastElementChild.hidden"), true);
+  const had = (await state()).tabs.length;
+  await ui("document.querySelector('#shelf > div button').dispatchEvent(new MouseEvent('click', { ctrlKey: true })); 0");
+  await until('opened in a new tab', async () => { const s = await state(); return s.tabs.length === had + 1 && s.tabs.find((t) => t.id === s.active)?.url.endsWith('/a'); });
+  await cmd('close', { id: (await state()).active });
+  await until('back on the first tab', async () => (await state()).starred);
+  await cmd('setting', { name: 'shelf', value: false });
+  await until('no bar', () => ui("$('shelf').hidden"));
+  await cmd('setting', { name: 'shelf', value: true });
+  await until('the bar again', () => ui("!$('shelf').hidden"));
   assert.match((await cmd('suggest', { text: 'page /a' }))[0].url, /\/a$/);
   await ui(`window.pair.on('found', (f) => (window.hits = f.of))`);
   await cmd('find', { text: 'needle' });
@@ -264,6 +275,22 @@ test('the tools say what they do, and the side panel closes and opens', async ()
   await ui(`document.querySelector('#drop input[aria-label="Side panel"]').click()`);
   await until('panel open again', shown);
   await ui('hide()');
+});
+
+test('a pinned tool keeps its icon in the bar and works from there', async () => {
+  await ui('showTools()');
+  await ui(`document.querySelector('#drop .pin[aria-label="Pin Side panel to the bar"]').click()`);
+  await until('its icon', () => ui(`!!document.querySelector('#pins [data-tool=side]') && !document.getElementById('pins').hidden`));
+  await ui('hide()');
+  const before = (await state()).side;
+  await ui(`document.querySelector('#pins [data-tool=side]').click()`);
+  await until('switched', async () => (await state()).side === !before && (await ui(`document.querySelector('#pins [data-tool=side]').getAttribute('aria-pressed')`)) === String(!before));
+  await ui(`document.querySelector('#pins [data-tool=side]').click()`);
+  await until('and back', async () => (await state()).side === before);
+  await cmd('pinTool', { id: 'nothing', on: true });
+  assert.deepEqual((await state()).pins, ['side']);
+  await cmd('pinTool', { id: 'side', on: false });
+  await until('gone', () => ui(`document.getElementById('pins').hidden`));
 });
 
 test('the tab strip groups tabs by profile, and a group opens where it was left', async () => {
@@ -752,7 +779,7 @@ for (const lang of ['en', 'vi']) test(`no label is cut off or spills out of its 
     return bad;
   }; 0`);
   const found = [];
-  for (const [width, spacing] of [[900, 0], [1180, 0], [1200, 0], [1440, 0], [1920, 0], [900, 0.5], [1181, 0.5], [1440, 0.5]]) {
+  for (const [width, spacing] of [[900, 0], [1180, 0], [1200, 0], [1300, 0], [1440, 0], [1561, 0], [1920, 0], [900, 0.5], [1181, 0.5], [1440, 0.5]]) {
     await ui(`{ const wide = new CSSStyleSheet(); wide.replaceSync('body, button, .pill { letter-spacing: ${spacing}px !important }'); document.adoptedStyleSheets = [wide]; } 0`);
     if (spacing) assert.equal(await ui(`getComputedStyle(document.querySelector('#panes button')).letterSpacing`), `${spacing}px`);
     await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -760,6 +787,7 @@ for (const lang of ['en', 'vi']) test(`no label is cut off or spills out of its 
     found.push(...(await ui(`(() => {
       const keep = state; const was = pane; const out = [];
       const own = keep.profiles.find((x) => x.id === keep.tabs.find((t) => t.id === keep.active).profile) ?? keep.profiles[0];
+      keep.pins = ['grid', 'people', 'light', 'ads', 'pip', 'side', 'theme', 'devtools'];
       const p = (extra) => ({ id: 900, tab: 1, state: 'draft', note: '', url: 'http://localhost/', element: '<span>', text: 'Address 1:', shot: '/tmp/a.png', ...extra });
       const steps = [{ do: 'click', target: { role: 'button', name: 'Save' } }];
       const picks = [p({}), p({ id: 901, state: 'sent', note: 'Move it' }), p({ id: 902, state: 'received' }), p({ id: 903, kind: 'steps', steps }), p({ id: 904, kind: 'steps', steps, state: 'sent' }), p({ id: 905, kind: 'sketch', state: 'sent' })];
@@ -881,4 +909,32 @@ test('open tabs come back after a restart, only the active one is loaded', async
   const tabs = (await state()).tabs;
   assert.equal(tabs.filter((t) => !t.asleep).length, 1);
   assert.deepEqual(tabs.map((t) => t.url).filter(Boolean).length, before.length);
+});
+
+test('a profile hidden from agents keeps history, a private tab does not', async () => {
+  const hidden = await cmd('saveProfile', { label: 'Hidden', color: '#2f6fed', isPrivate: true });
+  await cmd('new', { profile: hidden.id });
+  await cmd('go', { url: `${base}/hidden-work` });
+  await until('history of the hidden profile', async () => (await cmd('suggest', { text: 'hidden-work' })).length || (await cmd('history', { text: 'hidden-work' })).length);
+  assert.equal((await cmd('history', { text: 'hidden-work' })).length, 1);
+  await cmd('close', { id: (await state()).active });
+  await cmd('privateTab');
+  await cmd('go', { url: `${base}/secret-visit` });
+  await until('the private page', async () => (await state()).tabs.find((t) => t.url.endsWith('/secret-visit') && t.title));
+  assert.equal((await cmd('history', { text: 'secret-visit' })).length, 0);
+  await cmd('close', { id: (await state()).active });
+});
+
+test('picture in picture follows the video, also when it is closed from its own window', async () => {
+  await open('/video');
+  const page = await attach(/\/video$/);
+  await page("Object.defineProperty(document, 'pictureInPictureElement', { configurable: true, get: () => window.floats }); document.body.append(document.createElement('video')); 0");
+  const change = (on, event) => page(`window.floats = ${on}; document.querySelector('video').dispatchEvent(new Event('${event}', { bubbles: true })); 0`);
+  for (let i = 0; i < 2; i++) {
+    await change(true, 'enterpictureinpicture');
+    await until('the tool is on', async () => (await state()).floating);
+    await change(false, 'leavepictureinpicture');
+    await until('the tool is off', async () => !(await state()).floating);
+  }
+  await cmd('close', { id: (await state()).active });
 });

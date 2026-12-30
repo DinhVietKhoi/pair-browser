@@ -29,6 +29,28 @@ test('every page of the grid is really painted, also after sleep and a new windo
   }
 });
 
+test('pinned tools show in the bar', { skip }, async () => {
+  for (const id of ['grid', 'light', 'ads', 'pip', 'devtools']) await cmd('pinTool', { id, on: true });
+  await wait(400);
+  assert.equal(await ui("document.querySelectorAll('#pins button').length"), 5);
+  await picture('pins');
+});
+
+test('the bookmarks bar keeps one row and the page moves below it', { skip }, async () => {
+  const top = () => ui("$('stage').getBoundingClientRect().top");
+  const before = await top();
+  await cmd('bookmark');
+  await wait(500);
+  assert.equal(await top(), before + 32);
+  await ui("state.shelf = Array.from({ length: 30 }, (_, i) => ({ url: `https://example.com/${i}`, title: `Saved page number ${i}` })); drawShelf(); 0");
+  const box = await ui("(() => { const all = [...document.querySelectorAll('#shelf > div button')]; const seen = all.filter((b) => b.style.visibility !== 'hidden'); return { all: all.length, seen: seen.length, tops: new Set(seen.map((b) => b.offsetTop)).size, more: !$('shelf').lastElementChild.hidden }; })()");
+  assert.ok(box.all === 30 && box.seen > 2 && box.seen < 30 && box.tops === 1 && box.more, JSON.stringify(box));
+  await picture('shelf');
+  await cmd('bookmark');
+  await wait(500);
+  assert.equal(await top(), before);
+});
+
 test('panels float over the page and leave it in place', { skip }, async () => {
   for (const [name, open] of [['settings', "showSettings('General')"], ['agents', "showSettings('Agents')"], ['menu', 'showMenu()'], ['tools', 'showTools()'], ['profiles', 'showProfiles(false)'], ['history', 'showHistory()']]) {
     for (const grid of [true, false]) {
@@ -48,6 +70,19 @@ test('panels float over the page and leave it in place', { skip }, async () => {
       whole(await painted(`${name}-closed`, grid ? '.cell .view' : '#stage'), grid ? 4 : 1);
     }
   }
+});
+
+test('leaving the grid keeps the page that was used last', { skip }, async () => {
+  await cmd('grid', { by: 'profiles' });
+  await wait(800);
+  const id = await ui("state.tabs.find((t) => t.url.endsWith('/four')).id");
+  await onWindow(`win.contentView.children.find((v) => v.webContents?.getURL().endsWith('/four')).webContents.emit('focus')`);
+  await wait(300);
+  await cmd('grid');
+  await wait(600);
+  assert.equal(await ui('state.active'), id);
+  assert.ok(await ui("$('start').hidden && state.tabs.some((t) => t.id === state.active)"));
+  whole(await painted('left-by-focus', '#stage'), 1);
 });
 
 test('a new tab opens inside the cell of its profile', { skip }, async () => {

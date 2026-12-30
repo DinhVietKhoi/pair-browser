@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LINUX = process.platform === 'linux';
-export const onScreen = process.env.PAIR_SCREEN === '1' && (LINUX || (process.platform === 'darwin' && !process.env.CI));
-export const skip = onScreen ? false : 'opens a real window: PAIR_SCREEN=1 on a Mac or in xvfb';
+export const onScreen = process.env.PAIR_SCREEN === '1' && LINUX;
+export const skip = onScreen ? false : 'opens a real window: PAIR_SCREEN=1 in xvfb';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function openWindow({ port, profiles, tabs, settings = {}, body = '' }) {
@@ -107,6 +107,6 @@ export async function openWindow({ port, profiles, tabs, settings = {}, body = '
     }
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   };
-  return { ui, main, cmd, onWindow, picture, painted, isPage, base, home, stop, pid: app.pid };
+  return { ui, main, cmd, onWindow, picture, painted, isPage, base, home, stop };
 }
 export const whole = (parts, n) => assert.ok(parts.length === n && parts.every((p) => p > 90), `painted percent of each page: ${parts.join(', ')}`);

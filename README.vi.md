@@ -59,7 +59,7 @@ Nó không cài được extension và không xem được Netflix. Đọc [nh�
 ## Dùng hằng ngày
 
 - **Tiếng Việt và tiếng Anh**, theo ngôn ngữ của máy. Đổi trong **Cài đặt > Chung > Ngôn ngữ**.
-- **Công cụ** trên thanh công cụ gom lưới, chặn quảng cáo, hình trong hình, bảng bên phải và nhiều thứ khác, mỗi món có một dòng giải thích.
+- **Công cụ** trên thanh công cụ gom lưới, chặn quảng cáo, hình trong hình, bảng bên phải và nhiều thứ khác, mỗi món có một dòng giải thích. Ghim món hay dùng thì icon của nó hiện sẵn trên thanh công cụ.
 - **Chặn quảng cáo** là công tắc trong Công cụ, chặn cả quảng cáo YouTube, bằng bộ lọc mã nguồn mở của Ghostery. Trang dev của bạn thì không đụng tới.
 - **Mật khẩu đã lưu** được mã hoá bằng keychain của máy, tự điền sau lần bấm hoặc gõ phím đầu tiên trên trang, nhập được từ file CSV của browser khác. Agent không lấy được.
 - **Trang nguy hiểm** có trong danh sách lừa đảo / mã độc công khai thì bị chặn trước khi tải.
@@ -69,7 +69,7 @@ Nó không cài được extension và không xem được Netflix. Đọc [nh�
 - **Đồng bộ** bookmark, bộ tab, environment và tên profile giữa các máy qua một thư mục trong iCloud, Google Drive, Dropbox hay OneDrive của chính bạn. Không cần tài khoản, không có server. Mật khẩu, phiên đăng nhập và lịch sử không được đồng bộ, còn file trong thư mục đó thì không mã hoá.
 - **Ô địa chỉ**: gõ `@yt mèo` để tìm trên YouTube (còn có `@gh`, `@maps`, `@img`, `@wiki`, `@npm`, `@mdn`, `@so`), gõ `12*3.5` là ra kết quả, gõ `>` để thấy mọi lệnh: đổi máy tìm kiếm, tốc độ video, lưu PDF, copy link bỏ phần theo dõi, đóng tab trùng.
 - **Chế độ đọc** chỉ giữ lại bài viết. **Dịch bằng Google** mở bản dịch; địa chỉ trang được gửi cho Google nên không dùng được ở profile private và trang dev.
-- Kéo thả tab, tab private, lịch sử (⌘Y), file đã tải (⌘J), bookmark (nhập được từ Chrome, Brave, Cốc Cốc, Edge), tìm trong trang, picture in picture, chụp cả trang, lấy mã màu, xoá dữ liệu từng trang, hỏi quyền camera / micro / vị trí, pop-up chỉ mở khi bạn bấm.
+- Kéo thả tab, tab private, lịch sử (⌘Y), file đã tải (⌘J), bookmark có thanh riêng dưới ô địa chỉ (⇧⌘B để ẩn hiện; nhập được từ Chrome, Brave, Cốc Cốc, Edge), tìm trong trang, picture in picture, chụp cả trang, lấy mã màu, xoá dữ liệu từng trang, hỏi quyền camera / micro / vị trí, pop-up chỉ mở khi bạn bấm.
 - Vào trang thường thì panel dev tự ẩn và app không ghi lại gì.
 
 ## RAM
@@ -141,9 +141,26 @@ Phím tắt, danh sách tool, bảo mật và cách tìm số dòng: xem [README
 
 Thêm `--isolated` vào lệnh MCP thì mỗi phiên agent có một browser ẩn riêng, cookie trống, xong phiên là xoá. Nhiều agent test cùng lúc được. Thêm `--show` nếu muốn nhìn. `config.mjs` vẫn áp dụng, còn profile đã lưu và phiên đăng nhập thì không.
 
-Agent bấm, gõ, kéo thả, upload file, trả lời hộp confirm, giả response GraphQL / REST, soát độ tương phản, tên nút, chữ bị cắt và focus (`audit`), bóp mạng và CPU, chạy JavaScript trong tab của nó và đo tốc độ tải trang. File upload phải nằm trong thư mục temp, `shotsDir` hoặc `fileRoots`.
+Agent bấm, gõ, kéo thả, upload file, trả lời hộp confirm, giả response GraphQL / REST, bóp mạng và CPU, chạy JavaScript trong tab của nó và đo tốc độ tải trang. File upload phải nằm trong thư mục temp, `shotsDir` hoặc `fileRoots`.
 
-Script Playwright cũng chạy được, file nằm trong thư mục dữ liệu của app sau lần mở đầu tiên:
+- `check`: một lượt gọi soi cả trang ở sáng, tối, máy tính, điện thoại. Trả tối đa 15 dòng: tràn ngang, chữ bị cắt, cột lệch, chữ mờ, lỗi console, request lỗi, kèm `file:dòng` khi chạy dev và ảnh cắt đúng chỗ. Thêm `data: true` thì thử luôn dữ liệu trống, chữ rất dài, nhiều dòng, thiếu field, lỗi server, mạng chậm.
+- `save_flow`, `run_flow`: lưu các bước agent vừa làm thành kịch bản có tên rồi gọi tên để chạy lại, chỉ báo bước hỏng. Mật khẩu không bao giờ được lưu.
+- `compare`: so hai ảnh theo pixel, hoặc so hai trang theo vai trò (tiêu đề, nút, ô nhập, tag, bảng) để thấy chỗ lệch cỡ chữ, khoảng cách, màu.
+- `report`: một trang HTML đạt / hỏng kèm ảnh cho người xem.
+
+### Bộ test Playwright của bạn
+
+Chạy test có sẵn của dự án, đứng ở thư mục dự án đó. Không sửa spec, không thêm gì vào dự án:
+
+```sh
+node "<thư mục dữ liệu>/playwright-test.mjs" e2e/login.spec.ts --workers 5
+```
+
+Tham số giống `playwright test`, dùng đúng config, `webServer`, reporter và `@playwright/test` của dự án. Mỗi worker có một Pair Browser ẩn riêng, thêm `--headed` nếu muốn nhìn. Dự án chạy test qua script riêng thì đặt `NODE_OPTIONS="--import=file:///<thư mục dữ liệu>/playwright-test.mjs"` (dấu cách trong đường dẫn viết là `%20`).
+
+Chỉ project `chromium` chạy trên Pair, `firefox` và `webkit` vẫn mở như thường. Không quay video; trace chỉ có các bước của test, không có hình trang. HTTP credentials, proxy và client certificate chưa hỗ trợ, gặp thì test dừng và báo rõ. Đồng hồ giả dùng chung cho các context đang mở cùng lúc.
+
+Script tự viết cũng gọi được:
 
 ```js
 import { launch } from '<thư mục dữ liệu>/playwright.mjs';
@@ -151,7 +168,9 @@ const browser = await launch(chromium); // thay cho chromium.launch()
 const context = await browser.newContext();
 ```
 
-Trang là trang Playwright bình thường. Context hỗ trợ cookies, routes, init script, sự kiện và `waitForEvent`, popup, cấp quyền, ngắt mạng, `storageState`, `request`, múi giờ, ngôn ngữ, viewport, device scale, `ignoreHTTPSErrors` và `baseURL`. Option chưa hỗ trợ (ví dụ quay video) sẽ báo lỗi chứ không bị bỏ qua. Chưa có tracing.
+Trang là trang Playwright bình thường. Option chưa hỗ trợ (ví dụ quay video) sẽ báo lỗi chứ không bị bỏ qua.
+
+Hai file này nằm trong thư mục dữ liệu của app sau lần mở đầu tiên: macOS `~/Library/Application Support/pair-browser`, Windows `%APPDATA%\pair-browser`, Linux `~/.config/pair-browser`.
 
 ## Cấu hình
 
@@ -160,6 +179,8 @@ Chưa cấu hình thì agent chỉ mở được localhost. Muốn cho thêm hos
 - macOS: `~/Library/Application Support/pair-browser/config.mjs`
 - Windows: `%APPDATA%\pair-browser\config.mjs`
 - Linux: `~/.config/pair-browser/config.mjs`
+
+`projects` khai cách đăng nhập riêng cho từng site, có cả mã 2FA. Hết phiên thì lần mở trang kế tiếp tự đăng nhập lại. Kịch bản lưu trong thư mục `flows` cạnh `config.mjs`, mỗi dự án một thư mục.
 
 File này chạy như code bên trong app, nên chỉ để code bạn tin. Nó nằm ngoài repo, nhờ vậy host và tài khoản của bạn không lọt vào git.
 

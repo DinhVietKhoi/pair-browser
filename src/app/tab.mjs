@@ -3,11 +3,13 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { nativeImage, WebContentsView } from 'electron';
-import { config, safePath, uploadPath } from './config.mjs';
+import { projectOf, safePath, uploadPath } from './config.mjs';
+import { aboutUser, HARD, harden } from './hard-data.mjs';
 import { withSource } from './source.mjs';
 
 const LIB = readFileSync(new URL('./page-lib.js', import.meta.url), 'utf8');
 const AUDIT = readFileSync(new URL('./audit.js', import.meta.url), 'utf8');
+const ROLES = readFileSync(new URL('./roles.js', import.meta.url), 'utf8');
 const NOISE = /ResizeObserver loop|unload is not allowed|Download the React DevTools|maskClosable/;
 const BINDINGS = ['__pairPicked', '__pairStep'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -35,16 +37,19 @@ export const pathOf = (url) => {
   }
 };
 
-function emptied(value, key = '') {
-  if (Array.isArray(value)) return [];
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, emptied(v, k)]));
-  return typeof value === 'number' && /count|total/i.test(key) ? 0 : value;
-}
+const LIBRARY = /node_modules|\/@vite\/|\/@id\/|\/@react-refresh/;
+const anyData = (p, ops) => (ops.length ? ops.every((o) => o.kind === 'query' && !aboutUser(o.op)) : p.request.method === 'GET' && !/graphql/.test(p.request.url) && !aboutUser(pathOf(p.request.url).split('/').filter(Boolean).at(-1) ?? ''));
+const frameOf = (frames) => {
+  const f = frames?.find((x) => /^https?:/.test(x.url) && !LIBRARY.test(x.url));
+  return f && { frame: { url: f.url, line: f.lineNumber + 1, column: f.columnNumber + 1 } };
+};
 
 export class Tab extends EventEmitter {
   constructor({ id, partition, label, owner = null, restore = null }) {
     super();
     Object.assign(this, { id, partition, label, owner, restore, viewport: null, zoom: 1, area: null });
+    const forScript = partition.startsWith('test-');
+    this.bare = forScript && process.env.PAIR_HIDDEN === '1';
     this.requests = [];
     this.dialogs = [];
     this.errors = [];
@@ -56,13 +61,24 @@ export class Tab extends EventEmitter {
     this.mocks = [];
     this.byId = new Map();
     this.sessions = new Map();
-    this.view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, backgroundThrottling: !owner } });
+    this.view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: true, backgroundThrottling: !owner && !forScript, disableHtmlFullscreenWindowResize: ['1', 'away'].includes(process.env.PAIR_HIDDEN) } });
     this.wc = this.view.webContents;
     this.ready = this.attach();
     for (const e of ['did-navigate', 'did-navigate-in-page', 'page-title-updated', 'did-start-loading', 'did-stop-loading']) this.wc.on(e, () => this.emit('change'));
+    this.wc.on('did-navigate', (_e, url, code) => {
+      this.status = code;
+      const origin = URL.canParse(url) ? new URL(url).origin : null;
+      if (!this.owner && this.themed && origin !== this.themed) {
+        this.themed = null;
+        this.media({ 'prefers-color-scheme': '' }).catch(() => {});
+      }
+    });
     this.wc.on('did-navigate', () => {
       this.placed = null;
       if (this.area) this.layout(this.area, this.fit, this.cell).catch(() => {});
+    });
+    this.wc.on('did-start-navigation', (d) => {
+      if (d.isMainFrame && !d.isSameDocument) this.loadedAt = this.seq;
     });
     this.wc.on('render-process-gone', (_e, d) => this.addError('crash', `page crashed: ${d.reason}`));
   }
@@ -78,6 +94,7 @@ export class Tab extends EventEmitter {
       this.detached = reason;
       this.emit('change');
     });
+    if (this.bare) return;
     if (!this.restore) await this.wc.loadURL('about:blank');
     const setup = [
       this.cdp('Page.enable'),
@@ -130,7 +147,7 @@ export class Tab extends EventEmitter {
   addError(kind, text, extra) {
     if (!text || NOISE.test(text)) return;
     const last = this.errors.at(-1);
-    if (last?.text === text) last.count++;
+    if (last?.text === text && last.seq > (this.marked ?? 0)) last.count++;
     else this.errors.push({ seq: ++this.seq, kind, text: text.slice(0, 1200), count: 1, at: Date.now(), ...extra });
     if (this.errors.length > 300) this.errors.shift();
     this.emit('issues');
@@ -142,13 +159,13 @@ export class Tab extends EventEmitter {
     if (method === 'Runtime.bindingCalled' && p.name === '__pairStep') return this.steps && p.payload.length < 20_000 && this.onStep(JSON.parse(p.payload));
     if (method === 'Runtime.exceptionThrown') {
       const e = p.exceptionDetails;
-      return this.addError('exception', e.exception?.description ?? e.text);
+      return this.addError('exception', e.exception?.description ?? e.text, frameOf(e.stackTrace?.callFrames));
     }
     if (method === 'Runtime.consoleAPICalled' && (p.type === 'error' || p.type === 'assert')) {
       const [first, ...rest] = p.args.map((a) => String(a.value ?? a.description ?? a.unserializableValue ?? a.type));
       let i = 0;
       const text = (first ?? '').replace(/%[sdifoOc]/g, (m) => (m === '%c' ? (i++, '') : (rest[i++] ?? '')));
-      return this.addError('console', [text, ...rest.slice(i)].join(' ').trim());
+      return this.addError('console', [text, ...rest.slice(i)].join(' ').trim(), frameOf(p.stackTrace?.callFrames));
     }
     if (method === 'Log.entryAdded' && p.entry.level === 'error' && p.entry.source !== 'network') return this.addError('log', p.entry.text);
     if (method === 'Page.javascriptDialogOpening' && this.owner) {
@@ -172,7 +189,7 @@ export class Tab extends EventEmitter {
   onRequest(p) {
     if (!['XHR', 'Fetch'].includes(p.type) || p.request.method === 'OPTIONS') return;
     const isGql = /graphql/.test(p.request.url);
-    const r = { seq: ++this.seq, at: Date.now(), url: p.request.url, method: p.request.method, gql: isGql ? gqlOf(p.request.postData ?? '') : null, status: null, errors: [] };
+    const r = { seq: ++this.seq, at: Date.now(), url: p.request.url, method: p.request.method, gql: isGql ? gqlOf(p.request.postData ?? '') : null, status: null, errors: [], ...frameOf(p.initiator?.stack?.callFrames) };
     if (!this.owner) Object.assign(r, { headers: p.request.headers, post: p.request.postData?.slice(0, 100_000) });
     this.byId.set(p.requestId, r);
     this.inflight.add(p.requestId);
@@ -193,7 +210,7 @@ export class Tab extends EventEmitter {
     r.ms = Date.now() - r.at;
     if (method === 'Network.loadingFailed') {
       r.failed = p.canceled ? 'canceled' : p.errorText;
-      if (!p.canceled) this.addError('network', `${r.gql?.[0]?.op ?? r.url.split('?')[0]}: ${p.errorText}`);
+      if (!p.canceled) this.addError('network', `${r.gql?.[0]?.op ?? r.url.split('?')[0]}: ${p.errorText}`, r.frame && { frame: r.frame });
     } else {
       const body = await this.cdp('Network.getResponseBody', { requestId: p.requestId }).then((b) => (b.base64Encoded ? '' : b.body), () => '');
       if (this.byId.get(p.requestId) !== r) return;
@@ -203,9 +220,9 @@ export class Tab extends EventEmitter {
           const json = JSON.parse(body);
           r.errors = (Array.isArray(json) ? json : [json]).flatMap((j) => j.errors ?? []).map((e) => e.message);
         } catch {}
-        if (r.errors.length) this.addError('graphql', `${r.gql.map((g) => g.op).join(', ')}: ${r.errors.join(' ; ')}`);
+        if (r.errors.length) this.addError('graphql', `${r.gql.map((g) => g.op).join(', ')}: ${r.errors.join(' ; ')}`, r.frame && { frame: r.frame });
       }
-      if (r.status >= 400 && !r.errors.length) this.addError('network', `HTTP ${r.status} ${r.gql?.[0]?.op ?? r.url.split('?')[0]}`);
+      if (r.status >= 400 && !r.errors.length) this.addError('network', `HTTP ${r.status} ${r.gql?.[0]?.op ?? r.url.split('?')[0]}`, r.frame && { frame: r.frame });
     }
     this.byId.delete(p.requestId);
     this.inflight.delete(p.requestId);
@@ -216,7 +233,7 @@ export class Tab extends EventEmitter {
   async onPaused(p) {
     const go = () => this.cdp('Fetch.continueRequest', { requestId: p.requestId });
     const ops = gqlOf(p.request.postData ?? '');
-    const mock = p.request.method === 'OPTIONS' ? null : this.mocks.find((m) => (m.path ? p.request.method === m.method && pathOf(p.request.url) === m.path : ops.some((o) => o.op === m.operation)));
+    const mock = p.request.method === 'OPTIONS' ? null : this.mocks.find((m) => (m.any ? anyData(p, ops) : m.path ? p.request.method === m.method && pathOf(p.request.url) === m.path : ops.some((o) => o.op === m.operation)));
     if (!mock) return go();
     const origin = p.request.headers.Origin ?? p.request.headers.origin ?? new URL(this.wc.getURL()).origin;
     const reply = (status, body) =>
@@ -234,17 +251,18 @@ export class Tab extends EventEmitter {
     if (!isResponse) {
       mock.hits++;
       if (mock.delayMs) await sleep(mock.delayMs);
-      if (mock.mode === 'error' && mock.path) return reply(mock.status ?? 500, { message: mock.message ?? 'Mocked error from Pair Browser' });
+      if (mock.mode === 'error' && (mock.path || !ops.length)) return reply(mock.status ?? 500, { message: mock.message ?? 'Mocked error from Pair Browser' });
       if (mock.mode === 'error') return reply(200, { data: null, errors: [{ message: mock.message ?? 'Mocked error from Pair Browser' }] });
       if (mock.mode === 'http_error') return reply(mock.status ?? 500, { message: mock.message ?? 'Internal Server Error' });
       if (mock.mode === 'network_error') return this.cdp('Fetch.failRequest', { requestId: p.requestId, errorReason: 'ConnectionFailed' });
       if (mock.mode === 'data') return reply(mock.status ?? 200, mock.path ? (mock.data ?? null) : { data: mock.data });
       return go();
     }
-    if (mock.mode !== 'empty') return go();
-    const b = await this.cdp('Fetch.getResponseBody', { requestId: p.requestId });
+    if (!HARD.includes(mock.mode)) return go();
+    if (p.responseErrorReason || (p.responseStatusCode >= 300 && p.responseStatusCode < 400)) return go();
     try {
-      return await reply(200, emptied(JSON.parse(b.base64Encoded ? Buffer.from(b.body, 'base64').toString() : b.body)));
+      const b = await this.cdp('Fetch.getResponseBody', { requestId: p.requestId });
+      return await reply(p.responseStatusCode ?? 200, harden(JSON.parse(b.base64Encoded ? Buffer.from(b.body, 'base64').toString() : b.body), mock.mode, { rows: mock.rows, graphql: ops.length > 0 }));
     } catch {
       return go();
     }
@@ -257,8 +275,9 @@ export class Tab extends EventEmitter {
 
   enableMocks() {
     const patterns = this.mocks.flatMap((m) => {
+      if (m.any) return ['XHR', 'Fetch'].flatMap((resourceType) => ['Request', ...(HARD.includes(m.mode) ? ['Response'] : [])].map((requestStage) => ({ urlPattern: '*', resourceType, requestStage })));
       const urlPattern = m.path ? `*${m.path.replace(/[*?\\]/g, '?')}*` : '*graphql*';
-      return [{ urlPattern, requestStage: 'Request' }, ...(m.mode === 'empty' ? [{ urlPattern, requestStage: 'Response' }] : [])];
+      return [{ urlPattern, requestStage: 'Request' }, ...(HARD.includes(m.mode) ? [{ urlPattern, requestStage: 'Response' }] : [])];
     });
     return this.wc.debugger.sendCommand('Fetch.enable', { patterns });
   }
@@ -279,15 +298,19 @@ export class Tab extends EventEmitter {
     }
   }
 
-  async settle(timeout = 20_000, { fresh = false } = {}) {
+  async settle(timeout = 20_000, { fresh = false, still = 150 } = {}) {
     const start = Date.now();
+    const where = this.wc.getURL().split(/[?#]/)[0];
     let s = {};
     while (Date.now() - start < timeout) {
       s = await this.call('status').catch(() => ({}));
       const netQuiet = [...this.inflight].every((id) => this.stuck.has(id)) && Date.now() - this.lastNet > (fresh ? 600 : 250);
-      const drawn = !fresh || (Date.now() - start > 600 && s.controls > 0) || Date.now() - start > 6000;
-      if (s.ready && drawn && !s.busy && netQuiet && !this.wc.isLoadingMainFrame() && (s.quietMs > 150 || Date.now() - start > 3000)) return { settled: true, ms: Date.now() - start };
-      await sleep(80);
+      const drawn = !fresh || (Date.now() - start > 600 && s.controls > 0) || (Date.now() - start > 1500 && s.quietMs > 1000) || Date.now() - start > 6000;
+      if (s.ready && drawn && !s.busy && (!s.moving || Date.now() - start > (this.restless === where ? 700 : 5000)) && netQuiet && !this.wc.isLoadingMainFrame() && (s.quietMs > still || Date.now() - start > 3000)) {
+        if (s.moving) this.restless = where;
+        return { settled: true, ms: Date.now() - start };
+      }
+      await sleep(30);
     }
     for (const id of this.inflight) this.stuck.add(id);
     return { settled: false, ms: Date.now() - start, why: !s.ready ? 'page has not rendered' : s.busy ? 'still loading (spinner or skeleton)' : `${this.inflight.size} requests pending` };
@@ -296,6 +319,7 @@ export class Tab extends EventEmitter {
   async open(url, timeout) {
     await this.ready;
     const mark = this.mark();
+    this.done = { start: url, steps: [] };
     this.inflight.clear();
     let failed = null;
     await Promise.race([this.wc.loadURL(url).catch((e) => (failed = e)), sleep(timeout ?? 30_000)]);
@@ -306,6 +330,7 @@ export class Tab extends EventEmitter {
   }
 
   mark() {
+    this.marked = this.seq;
     return this.seq;
   }
 
@@ -320,6 +345,15 @@ export class Tab extends EventEmitter {
         ...(r.errors.length && { errors: r.errors }),
         ...(body && { body: r.body })
       }));
+  }
+
+  happened(since) {
+    const site = (u) => new URL(u).hostname.split('.').slice(-2).join('.');
+    const home = URL.canParse(this.wc.getURL()) ? site(this.wc.getURL()) : null;
+    const list = this.requests
+      .filter((r) => r.seq > since && (r.gql || r.failed || r.status >= 400 || site(r.url) === home))
+      .map((r) => `${r.gql?.length ? r.gql.map((g) => g.op).join(', ') : `${r.method} ${new URL(r.url).pathname.slice(0, 100)}`} ${r.failed ?? r.status ?? 'pending'}${r.errors.length ? ' ERROR: ' + r.errors.join('; ') : ''}`);
+    return list.length > 30 ? [...list.slice(0, 30), `… ${list.length - 30} more`] : list;
   }
 
   async showCursor(at, { click = false } = {}) {
@@ -437,7 +471,7 @@ export class Tab extends EventEmitter {
     if (network) await this.setSpeed(network === 'normal' ? null : network);
     if (cpu) await this.cdp('Emulation.setCPUThrottlingRate', { rate: cpu });
     if (timezone !== undefined) await this.cdp('Emulation.setTimezoneOverride', { timezoneId: timezone });
-    if (calm !== undefined) await this.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: calm ? 'reduce' : '' }] });
+    if (calm !== undefined) await this.media({ 'prefers-reduced-motion': calm ? 'reduce' : '' });
   }
 
   async press(combo) {
@@ -517,7 +551,7 @@ export class Tab extends EventEmitter {
       case 'drag': return this.drag(s.target, s.to);
       case 'scroll': await this.call('scroll', s.target ?? null, s.value === undefined ? undefined : Number(s.value)); return {};
       case 'back': this.wc.navigationHistory.goBack(); return {};
-      case 'reload': this.wc.reload(); await sleep(200); return {};
+      case 'reload': await this.reload(); return {};
       case 'wait': {
         if (!s.target && s.value === undefined) throw new Error('wait needs a target, or value: the text to wait for');
         const r = await this.waitFor({ target: s.target, text: s.value === undefined ? undefined : String(s.value), timeout });
@@ -531,26 +565,52 @@ export class Tab extends EventEmitter {
     }
   }
 
+  async reload(url) {
+    const started = new Promise((r) => this.wc.once('did-start-loading', r));
+    const now = this.wc.getURL();
+    if (url && url.split('#')[0] !== now.split('#')[0]) this.wc.loadURL(url).catch(() => {});
+    else {
+      if (url && url !== now) await this.wc.loadURL(url).catch(() => {});
+      this.wc.reload();
+    }
+    await Promise.race([started, sleep(1000)]);
+  }
+
+  async lasting(s) {
+    const typing = s.do === 'fill' || s.do === 'type';
+    return this.call('lasting', { target: s.target, to: s.to, typing }).catch(() => (typing ? { unsure: true } : {}));
+  }
+
+  async perform(steps, timeout) {
+    const done = [];
+    for (const [i, s] of steps.entries()) {
+      try {
+        this.answer = s.dialog ? { accept: s.dialog === 'accept', text: s.dialog_text } : null;
+        const typing = s.do === 'fill' || s.do === 'type';
+        let kept = await this.lasting(s);
+        const r = await this.step(s, timeout);
+        if (typing && !kept.secret) {
+          const after = await this.lasting(s);
+          if (kept.unsure || after.secret) kept = after;
+        }
+        await sleep(60);
+        const st = await this.settle(timeout, { fresh: s.do === 'reload' || s.do === 'back', still: i < steps.length - 1 && ['fill', 'type', 'select', 'hover'].includes(s.do) ? 60 : 150 });
+        await this.showCursor();
+        if (s.do !== 'read' && this.done && this.done.steps.length < 200) this.done.steps.push({ ...s, ...kept });
+        done.push({ step: i + 1, do: s.do, ...r, ...(!st.settled && { note: `not settled: ${st.why}` }) });
+      } catch (e) {
+        return { done, failed: { step: i + 1, do: s.do, error: e.message } };
+      }
+    }
+    return { done, failed: null };
+  }
+
   async act(steps, { timeout } = {}) {
     const before = await this.call('snapshot', { maxChars: 40_000, maxRows: 50 });
     const toastFrom = (await this.call('toasts')).total;
     const mark = this.mark();
     this.dialogs = [];
-    const done = [];
-    let failed = null;
-    for (const [i, s] of steps.entries()) {
-      try {
-        this.answer = s.dialog ? { accept: s.dialog === 'accept', text: s.dialog_text } : null;
-        const r = await this.step(s, timeout);
-        await sleep(60);
-        const st = await this.settle(timeout, { fresh: s.do === 'reload' || s.do === 'back' });
-        await this.showCursor();
-        done.push({ step: i + 1, do: s.do, ...r, ...(!st.settled && { note: `not settled: ${st.why}` }) });
-      } catch (e) {
-        failed = { step: i + 1, do: s.do, error: e.message };
-        break;
-      }
-    }
+    const { done, failed } = await this.perform(steps, timeout);
     const after = await this.call('snapshot', { maxChars: 40_000, maxRows: 50 });
     const toast = await this.call('toasts', before.url.split('?')[0] === after.url.split('?')[0] ? toastFrom : 0).catch(() => ({ list: [] }));
     const oldLines = new Set(before.text.split('\n'));
@@ -568,7 +628,7 @@ export class Tab extends EventEmitter {
       removed: cap(removed, 12),
       ...(this.dialogs.length && { dialogs: this.dialogs }),
       ...(toast.list.length && { toasts: toast.list }),
-      requests: this.listRequests({ since: mark }).map((r) => `${r.op} ${r.status}${r.errors ? ' ERROR: ' + r.errors.join('; ') : ''}`),
+      requests: this.happened(mark),
       ...(this.errors.some((e) => e.seq > mark) && { errors: this.errors.filter((e) => e.seq > mark).map((e) => `${e.kind}: ${e.text.slice(0, 300)}`) }),
       mark
     };
@@ -643,6 +703,18 @@ export class Tab extends EventEmitter {
     this.emit('change');
   }
 
+  async inAudit(call) {
+    await this.call('status');
+    const r = await this.cdp('Runtime.evaluate', { expression: `(window.__pairAudit ??= ${AUDIT.trim()}).${call}()`, returnByValue: true });
+    if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception?.description ?? r.exceptionDetails.text).slice(0, 500));
+    return r.result.value;
+  }
+
+  async roles() {
+    await this.call('status');
+    return (await this.evaluate(ROLES)).value;
+  }
+
   async audit({ keyboard = false } = {}) {
     await this.call('status');
     const found = await this.evaluate(`(window.__pairAudit = ${AUDIT.trim()}).run()`);
@@ -654,7 +726,8 @@ export class Tab extends EventEmitter {
     await this.evaluate('document.activeElement?.blur()');
     for (; steps < 60; steps++) {
       await this.press('Tab');
-      await sleep(220);
+      await sleep(40);
+      for (const end = Date.now() + 300; (await this.call('status')).moving && Date.now() < end; ) await sleep(20);
       const { value } = await this.evaluate('window.__pairAudit.focus()');
       missing.push(...value.missing);
       if (value.unseen) unseen.push(value.unseen);
@@ -663,19 +736,26 @@ export class Tab extends EventEmitter {
     return { ...result, keyboard: { stops: steps, no_visible_focus: missing.slice(0, 15), focus_on_unseen: unseen.slice(0, 15) } };
   }
 
+  media(changes) {
+    this.features = { ...this.features, ...changes };
+    return this.cdp('Emulation.setEmulatedMedia', { features: Object.entries(this.features).map(([name, value]) => ({ name, value: value ?? '' })) });
+  }
+
   async setTheme(theme) {
-    await this.cdp('Runtime.evaluate', { expression: `localStorage.setItem(${JSON.stringify(config.themeKey ?? 'theme')}, ${JSON.stringify(theme)})` });
-    this.wc.reload();
-    await sleep(200);
+    const { themeKey = 'theme', themeValue } = projectOf(this.wc.getURL());
+    await this.cdp('Runtime.evaluate', { expression: `localStorage.setItem(${JSON.stringify(themeKey)}, ${JSON.stringify(themeValue?.(theme) ?? theme)})` });
+    await this.media({ 'prefers-color-scheme': theme });
+    this.themed = new URL(this.wc.getURL()).origin;
+    await this.reload();
     return this.settle(undefined, { fresh: true });
   }
 
-  async shot({ path, target, full, name = 'shot', trusted = false } = {}) {
+  async shot({ path, target, full, name = 'shot', trusted = false, pad = 8, most = [Infinity, Infinity] } = {}) {
     const file = (trusted ? resolve : safePath)(path ?? `${new Date().toISOString().replace(/[:.]/g, '-')}-${name.replace(/[^\w-]/g, '_')}.png`);
     let clip;
     if (target) {
       const b = await this.call('box', target);
-      clip = { x: Math.max(0, b.x - 8), y: Math.max(0, b.y - 8), width: b.width + 16, height: b.height + 16, scale: 1 };
+      clip = { x: Math.max(0, b.x - pad), y: Math.max(0, b.y - pad), width: Math.min(b.width + pad * 2, most[0]), height: Math.min(b.height + pad * 2, most[1]), scale: 1 };
     } else if (full) {
       const m = await this.cdp('Page.getLayoutMetrics');
       clip = { x: 0, y: 0, width: m.cssContentSize.width, height: m.cssContentSize.height, scale: 1 };
