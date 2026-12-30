@@ -174,8 +174,8 @@ const still = (t) =>
 
 function drawGrid() {
   $('grid').hidden = !state.grid;
-  $('ungrid').hidden = !state.grid;
-  $('gridby').hidden = !state.grid || state.profiles.length < 2;
+  $('ungrid').hidden = !state.grid || state.single;
+  $('gridby').hidden = !state.grid || state.single || state.profiles.length < 2;
   $('pager').hidden = !(state.pages > 1);
   $('pageno').textContent = `${state.page + 1} / ${state.pages}`;
   $('pager').firstElementChild.disabled = state.page === 0;
@@ -199,14 +199,20 @@ function drawGrid() {
       h('button', { class: 'shut', 'aria-label': L`New tab as ${p.label}`, title: L`New tab as ${p.label}`, onclick: () => cmd('new', { profile: p.id }) }, '+'),
       h('button', { class: 'quiet', title: L('Leave the grid and show only this tab'), onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, L('Open')));
   };
-  render($('grid'), [state.active, state.gridBy, people && [state.profiles.map((p) => [p.id, p.label, p.color, p.account?.photo]), state.tabs.map((t) => [t.id, t.title, t.url, t.profile, t.icon])], list.map((t) => [t.id, t.title, t.label, t.errors, t.failed, t.agent, t.url, t.size, t.still, t.asleep, t.keep, thumbs.has(t.id)])], () =>
+  const at = document.querySelector('.view.full');
+  const spot = at && { id: at.closest('.cell').dataset.id, top: at.scrollTop, left: at.scrollLeft };
+  render($('grid'), [state.active, state.single, state.gridBy, people && [state.profiles.map((p) => [p.id, p.label, p.color, p.account?.photo]), state.tabs.map((t) => [t.id, t.title, t.url, t.profile, t.icon])], list.map((t) => [t.id, t.title, t.label, t.errors, t.failed, t.agent, t.url, t.size, t.tall, t.still, t.asleep, t.keep, thumbs.has(t.id)])], () =>
     list.map((t) => {
       const el = h('section', { class: `cell${t.id === state.active ? ' on' : ''}`, 'data-id': t.id },
         people && t.profile ? strip(t) : h('header', {}, h('i', {}), h('b', { title: t.url }, t.title || L('New tab')), h('span', { class: t.size ? 'dim size' : 'dim' }, t.size ? `${t.size} px` : t.agent ? `${t.agent}, ${t.label}` : t.label), t.errors > 0 && h('span', { class: 'pill bad' }, `${t.errors} ${t.errors === 1 ? L('error') : L('errors')}`),
-          h('button', { class: 'quiet push', onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, L('Open')),
+          h('button', { class: 'quiet push', hidden: state.single, onclick: () => cmd('grid').then(() => cmd('activate', { id: t.id })) }, L('Open')),
           h('button', { class: 'shut', 'aria-label': L('Remove from grid'), title: L('Remove from grid'), onclick: () => cmd('gridToggle', { id: t.id }) }, '×')),
-        h('div', { class: `view${t.url && !t.failed && !t.live && !t.asleep && !t.still ? ' page' : ''}` }, t.failed ? h('p', { class: 'dim' }, L('This page did not load.')) : !t.url ? fresh(t) : t.still || t.asleep ? still(t) : t.live ? h('img', { alt: L`Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
+        h('div', { class: `view${t.live && n === 1 ? ' full' : ''}${t.url && !t.failed && !t.live && !t.asleep && !t.still ? ' page' : ''}` }, t.failed ? h('p', { class: 'dim' }, L('This page did not load.')) : !t.url ? fresh(t) : t.still || t.asleep ? still(t) : t.live ? h('img', { class: 'live', alt: L`Live view of ${t.title}`, src: thumbs.get(t.id) ?? 'data:,' }) : ''));
       if (t.color) el.style.setProperty('--tint', t.color);
+      if (t.size && t.tall) {
+        el.style.setProperty('--wide', `${t.size}px`);
+        el.style.setProperty('--tall', `${t.tall}px`);
+      }
       return el;
     }));
   const box = (id) => document.querySelector(`.cell[data-id="${id}"] .fresh input`);
@@ -218,6 +224,8 @@ function drawGrid() {
     box(typing.id).focus();
     box(typing.id).setSelectionRange(typing.at, typing.at);
   }
+  const now = spot && document.querySelector(`.cell[data-id="${spot.id}"] .view.full`);
+  if (now && now !== at) now.scrollTo(spot.left, spot.top);
   for (const el of document.querySelectorAll('.mate.on')) el.parentElement.scrollLeft = el.offsetLeft - el.parentElement.offsetLeft - 40;
   sendArea();
 }
@@ -296,7 +304,7 @@ const actions = () => {
     'Video speed': web ? [1, 1.25, 1.5, 1.75, 2].map((rate) => [`${rate}×`, 'playback', { rate }]) : [],
     'Search with': state.engines.filter((e) => e.id !== state.engine).map((e) => [e.name, 'engine', { id: e.id }]),
     Tabs: [
-      [state.grid ? L('Leave the grid') : L('Show side by side'), 'grid', {}, key('⌘⇧G', 'Ctrl+Shift+G')],
+      [state.grid && !state.single ? L('Leave the grid') : L('Show side by side'), 'grid', {}, key('⌘⇧G', 'Ctrl+Shift+G')],
       state.profiles.length > 1 && [L('Show profiles side by side'), 'grid', { by: 'profiles' }],
       [L('New private tab'), 'privateTab', {}, key('⌘⇧N', 'Ctrl+Shift+N')],
       [tab?.pinned ? L('Unpin this tab') : L('Pin this tab'), 'pin'],
@@ -713,7 +721,7 @@ function toolList() {
   };
   const people = !!state.grid && state.gridBy === 'profiles';
   return [
-    { id: 'grid', icon: 'grid', title: L('Grid'), about: L('See several tabs side by side in one window.'), on: !!state.grid, act: run('grid'), keys: key('⇧⌘G', 'Ctrl+Shift+G') },
+    { id: 'grid', icon: 'grid', title: L('Grid'), about: L('See several tabs side by side in one window.'), on: !!state.grid && !state.single, act: run('grid'), keys: key('⇧⌘G', 'Ctrl+Shift+G') },
     state.profiles.length > 1 && { id: 'people', icon: 'people', title: L('Grid of profiles'), about: L('One page of every profile side by side.'), on: people, act: run('grid', people ? {} : { by: 'profiles' }) },
     { id: 'light', icon: 'leaf', title: L('Light grid'), about: L('Only the page you use runs. The others rest as pictures to save memory. Click one to wake it.'), on: !!state.light, act: () => cmd('light') },
     { id: 'ads', icon: 'shield', title: L('Block ads'), about: L('Hides ads and trackers. The page reloads. Your dev sites are left alone.'), on: !!state.ads, act: () => cmd('ads') },

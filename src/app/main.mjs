@@ -54,7 +54,7 @@ const forAgent = (p) => clipboard.writeText(live.size ? ASK : redact(pickText(p)
 const prepared = new Set();
 const servers = new Map();
 let seq = 0;
-const newState = (partition = null) => ({ partition, win: null, chrome: null, active: null, person: partition, full: null, grid: null, gridBy: 'tabs', gridAll: [], gridAt: 0, cells: {}, area: { x: 0, y: 84, width: 1320, height: 916 }, shift: 0, floating: false, timer: null, thumbs: null, picturing: false });
+const newState = (partition = null) => ({ partition, win: null, chrome: null, active: null, person: partition, full: null, grid: null, gridBy: 'tabs', gridAll: [], gridAt: 0, single: false, cells: {}, area: { x: 0, y: 84, width: 1320, height: 916 }, shift: 0, floating: false, timer: null, thumbs: null, picturing: false });
 const main = newState();
 const everyWindow = () => [main];
 const current = new AsyncLocalStorage();
@@ -278,7 +278,7 @@ function restoreSession() {
 const TEST_PERMISSIONS = { 'clipboard-write': 'clipboard-sanitized-write', camera: 'media', microphone: 'media' };
 
 async function openTestTab(partition, token) {
-  const watch = !!W.grid || ![...tabs.values()].some(isTest);
+  const watch = (!!W.grid && !W.single) || ![...tabs.values()].some(isTest);
   const tab = newTab({ partition, label: 'Test' });
   testTabs.set(token, tab.id);
   await tab.ready;
@@ -478,6 +478,7 @@ function activate(id) {
     return raise(homeOf(wanted));
   }
   if (asleep.has(id)) return wake(id);
+  if (W.single && !W.grid.includes(id)) setGrid(null);
   const last = tabs.get(W.active);
   if (last) last.seen = Date.now();
   if (last && last.id !== id) last.snapped = 0;
@@ -491,6 +492,7 @@ function activate(id) {
   if (W.floating) W.win.contentView.addChildView(W.chrome);
   arrange();
   push();
+  fitTest();
 }
 
 const blank = (tab) => tab.wc.isDestroyed() || /^(about:blank)?$/.test(tab.wc.getURL());
@@ -532,7 +534,17 @@ function profileGrid() {
   setGrid(ids, 'profiles');
 }
 
-function setGrid(ids, by = W.gridBy) {
+function fitTest() {
+  const tab = tabs.get(W.active);
+  if (!tab || !isTest(tab) || blank(tab) || (W.grid && !W.single)) return;
+  const { width = 0, height = 0 } = tab.viewport ?? {};
+  const big = width > W.area.width || height > W.area.height;
+  if (big === !!W.single) return;
+  setGrid(big ? [tab.id] : null, 'tabs', big);
+}
+
+function setGrid(ids, by = W.gridBy, single = false) {
+  W.single = single;
   W.gridAll = ids?.filter((id) => anyTab(id) && isHome(anyTab(id))) ?? [];
   const was = W.grid;
   const index = W.gridAll.indexOf(W.active);
@@ -556,7 +568,7 @@ async function picture(t) {
   if (!css.width || !css.height) return null;
   const dense = screen.getDisplayMatching(W.win.getBounds()).scaleFactor;
   const cell = W.cells[t.id] ?? { width: 720, height: 720 };
-  const wanted = Math.round(Math.min(cell.width, (cell.height * css.width) / css.height) * dense);
+  const wanted = W.grid?.length === 1 ? Infinity : Math.round(Math.min(cell.width, (cell.height * css.width) / css.height) * dense);
   const source = Math.max(...image.getScaleFactors());
   const raw = nativeImage.createFromBitmap(image.toBitmap({ scaleFactor: source }), { width: Math.round(css.width * source), height: Math.round(css.height * source) });
   const fitted = raw.getSize().width > wanted ? raw.resize({ width: Math.max(wanted, 1), quality: 'best' }) : raw;
@@ -752,6 +764,7 @@ function pushHere() {
         failed: tab?.failed ?? null,
         grid: W.grid,
         gridBy: W.gridBy,
+        single: !!W.single,
         pages: W.grid ? Math.ceil(W.gridAll.length / PER_PAGE) : 0,
         page: W.gridAt,
         light: light(),
@@ -783,6 +796,7 @@ function pushHere() {
           group: t.owner,
           failed: !!t.failed,
           size: W.grid ? (t.viewport?.width ?? null) : null,
+          tall: W.grid && isTest(t) ? (t.viewport?.height ?? null) : null,
           live: isTest(t),
           still: isStill(t),
           keep: keeps(t),
@@ -844,6 +858,7 @@ const commands = {
     W.area = { x: Math.round(a.x), y: Math.round(a.y), width: Math.round(a.width), height: Math.round(a.height) };
     W.cells = a.cells ?? {};
     arrange();
+    fitTest();
   },
   ready: () => {
     push();
@@ -1001,7 +1016,10 @@ const commands = {
   },
   grid: ({ ids, by } = {}) => {
     if (ids) return setGrid(ids, 'tabs');
-    if (W.grid && !by) return setGrid(null);
+    if (W.grid && !by && !W.single) {
+      setGrid(null);
+      return fitTest();
+    }
     if (by) settings.set({ ...settings.get(), gridBy: by === 'profiles' ? 'profiles' : 'tabs' });
     if (settings.get().gridBy === 'profiles' && allProfiles().length > 1) return profileGrid();
     const all = visible(true).filter((t) => asleep.has(t.id) || !blank(t));
@@ -1260,7 +1278,11 @@ const commands = {
     tab.wc.loadURL(popup.url).catch(() => {});
     return popup.opener ?? null;
   },
-  testViewport: ({ token, size }) => tabs.get(testTabs.get(token))?.setViewport({ ...size, exact: true }),
+  testViewport: async ({ token, size }) => {
+    await tabs.get(testTabs.get(token))?.setViewport({ ...size, exact: true });
+    fitTest();
+    push();
+  },
   testPermissions: ({ partition, list }) => {
     if (ISOLATED) testGrants.set(`test-${partition}`, new Set(list.map((p) => TEST_PERMISSIONS[p] ?? p)));
   },
