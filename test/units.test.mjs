@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { calc, cleanUrl, siteSearch } from '../src/app/find.mjs';
 import { isGuarded } from '../src/app/dev-servers.mjs';
@@ -90,4 +91,14 @@ test('joining never deletes what this computer already has, and an emptied file 
   c.local = {};
   c.sync(20);
   assert.equal(Object.keys(c.local).length, 5);
+});
+
+test('download links in the introduction point at this version', () => {
+  const read = (name) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
+  const { version } = JSON.parse(read('package.json'));
+  for (const name of ['README.md', 'README.vi.md']) {
+    const links = [...read(name).matchAll(/releases\/download\/v([\d.]+)\/Pair-Browser-([\d.]+)-([\w.-]+)/g)];
+    assert.deepEqual([...new Set(links.map((l) => l[3]))].sort(), ['linux-amd64.deb', 'linux-x86_64.AppImage', 'mac-arm64.dmg', 'mac-x64.dmg', 'win-x64.exe'], name);
+    for (const l of links) assert.deepEqual([l[1], l[2]], [version, version], name);
+  }
 });

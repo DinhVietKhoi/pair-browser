@@ -3,7 +3,7 @@
 <a href="https://github.com/DinhVietKhoi/pair-browser/releases"><img src="assets/readme/banner-en.png" width="100%" alt="Pair Browser. Point at the bug. Your agent fixes it."></a>
 
 
-[![macOS](https://img.shields.io/badge/Download-macOS-5B3DF5?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases) [![Windows](https://img.shields.io/badge/Download-Windows-B84E2E?style=for-the-badge)](https://github.com/DinhVietKhoi/pair-browser/releases) [![Linux](https://img.shields.io/badge/Download-Linux-0F7A4B?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases)
+[![Download macOS · Apple chip](https://img.shields.io/badge/Download-macOS%20%C2%B7%20Apple%20chip-5B3DF5?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-mac-arm64.dmg) [![Download macOS · Intel](https://img.shields.io/badge/Download-macOS%20%C2%B7%20Intel-5B3DF5?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-mac-x64.dmg) [![Download Windows](https://img.shields.io/badge/Download-Windows-B84E2E?style=for-the-badge)](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-win-x64.exe) [![Download Linux · AppImage](https://img.shields.io/badge/Download-Linux%20%C2%B7%20AppImage-0F7A4B?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-linux-x86_64.AppImage) [![Download Ubuntu · deb](https://img.shields.io/badge/Download-Ubuntu%20%C2%B7%20deb-0F7A4B?style=for-the-badge&logo=ubuntu&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-linux-amd64.deb)
 
 [![Version](https://img.shields.io/github/v/release/DinhVietKhoi/pair-browser?include_prereleases&color=5B3DF5&label=version)](https://github.com/DinhVietKhoi/pair-browser/releases) [![License](https://img.shields.io/badge/license-MIT-C13584)](LICENSE) · [Tiếng Việt](README.vi.md)
 
@@ -28,7 +28,7 @@ Works with **Claude Code · Codex · Gemini CLI · VS Code · Cursor** and any o
 
 ## Three minutes to start
 
-1. **[Download](https://github.com/DinhVietKhoi/pair-browser/releases)** and open it. The first start is blocked once, see [Install](#install).
+1. **Download** it with a button at the top and open it. The first start is blocked once, see [Install](#install).
 2. Open **Settings > Agents**, press **Copy message** and paste it to your agent. It connects itself.
 3. Start your dev server, press **⌘⇧E** (Ctrl+Shift+E), and click what looks wrong.
 
@@ -77,7 +77,7 @@ Need Netflix or your extensions? Keep your old browser for those and use Pair fo
 
 ## Install
 
-Download the file for your system from [Releases](https://github.com/DinhVietKhoi/pair-browser/releases): `.dmg` for macOS, `.exe` for Windows, `.AppImage` or `.deb` for Linux.
+Direct download: [macOS · Apple chip](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-mac-arm64.dmg) · [macOS · Intel](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-mac-x64.dmg) · [Windows](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-win-x64.exe) · [Linux · AppImage](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-linux-x86_64.AppImage) · [Ubuntu · deb](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-linux-amd64.deb). Older versions are in [Releases](https://github.com/DinhVietKhoi/pair-browser/releases).
 
 The builds are not signed by Apple or Microsoft, so the first start is blocked. You do this once; later updates install from inside the app.
 

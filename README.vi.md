@@ -3,7 +3,7 @@
 <a href="https://github.com/DinhVietKhoi/pair-browser/releases"><img src="assets/readme/banner-vi.png" width="100%" alt="Pair Browser. Chỉ vào chỗ lỗi. AI sửa cho bạn."></a>
 
 
-[![macOS](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-macOS-5B3DF5?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases) [![Windows](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-Windows-B84E2E?style=for-the-badge)](https://github.com/DinhVietKhoi/pair-browser/releases) [![Linux](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-Linux-0F7A4B?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases)
+[![Tải về macOS · chip Apple](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-macOS%20%C2%B7%20chip%20Apple-5B3DF5?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-mac-arm64.dmg) [![Tải về macOS · Intel](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-macOS%20%C2%B7%20Intel-5B3DF5?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-mac-x64.dmg) [![Tải về Windows](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-Windows-B84E2E?style=for-the-badge)](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-win-x64.exe) [![Tải về Linux · AppImage](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-Linux%20%C2%B7%20AppImage-0F7A4B?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-linux-x86_64.AppImage) [![Tải về Ubuntu · deb](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-Ubuntu%20%C2%B7%20deb-0F7A4B?style=for-the-badge&logo=ubuntu&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-linux-amd64.deb)
 
 [![Version](https://img.shields.io/github/v/release/DinhVietKhoi/pair-browser?include_prereleases&color=5B3DF5&label=version)](https://github.com/DinhVietKhoi/pair-browser/releases) [![License](https://img.shields.io/badge/license-MIT-C13584)](LICENSE) · [English](README.md)
 
@@ -28,7 +28,7 @@ Dùng được với **Claude Code · Codex · Gemini CLI · VS Code · Cursor**
 
 ## Bắt đầu trong ba phút
 
-1. **[Tải về](https://github.com/DinhVietKhoi/pair-browser/releases)** rồi mở lên. Lần mở đầu bị chặn một lần, xem [Cài đặt](#cài-đặt).
+1. **Tải về** bằng nút ở đầu trang rồi mở lên. Lần mở đầu bị chặn một lần, xem [Cài đặt](#cài-đặt).
 2. Vào **Cài đặt > Agent**, bấm **Copy tin nhắn** rồi dán cho AI. Nó tự kết nối.
 3. Chạy dev server, bấm **⌘⇧E** (Ctrl+Shift+E) rồi bấm vào chỗ bị sai.
 
@@ -77,7 +77,7 @@ Cần xem Netflix hay dùng extension? Cứ giữ trình duyệt cũ cho mấy v
 
 ## Cài đặt
 
-Tải file cho máy của bạn ở mục [Releases](https://github.com/DinhVietKhoi/pair-browser/releases): `.dmg` cho macOS, `.exe` cho Windows, `.AppImage` hoặc `.deb` cho Linux.
+Tải thẳng: [macOS · chip Apple](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-mac-arm64.dmg) · [macOS · Intel](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-mac-x64.dmg) · [Windows](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-win-x64.exe) · [Linux · AppImage](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-linux-x86_64.AppImage) · [Ubuntu · deb](https://github.com/DinhVietKhoi/pair-browser/releases/download/v0.9.0/Pair-Browser-0.9.0-linux-amd64.deb). Bản cũ nằm ở [Releases](https://github.com/DinhVietKhoi/pair-browser/releases).
 
 Bản cài chưa ký với Apple và Microsoft nên lần đầu mở sẽ bị chặn. Chỉ phải làm một lần, các bản sau cập nhật ngay trong app.
 
