@@ -924,3 +924,17 @@ test('a profile hidden from agents keeps history, a private tab does not', async
   assert.equal((await cmd('history', { text: 'secret-visit' })).length, 0);
   await cmd('close', { id: (await state()).active });
 });
+
+test('picture in picture follows the video, also when it is closed from its own window', async () => {
+  await open('/video');
+  const page = await attach(/\/video$/);
+  await page("Object.defineProperty(document, 'pictureInPictureElement', { configurable: true, get: () => window.floats }); document.body.append(document.createElement('video')); 0");
+  const change = (on, event) => page(`window.floats = ${on}; document.querySelector('video').dispatchEvent(new Event('${event}', { bubbles: true })); 0`);
+  for (let i = 0; i < 2; i++) {
+    await change(true, 'enterpictureinpicture');
+    await until('the tool is on', async () => (await state()).floating);
+    await change(false, 'leavepictureinpicture');
+    await until('the tool is off', async () => !(await state()).floating);
+  }
+  await cmd('close', { id: (await state()).active });
+});

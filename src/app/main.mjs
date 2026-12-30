@@ -419,6 +419,17 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
   return tab;
 }
 
+async function followVideo(tab) {
+  const turn = (tab.following = {});
+  while (tab.following === turn && !tab.closed && !tab.wc.isDestroyed()) {
+    const on = await tab.wc
+      .executeJavaScript(`new Promise((done) => { const now = () => !!document.pictureInPictureElement; if (now() !== ${!!tab.floating}) return done(now()); const stop = new AbortController(); for (const e of ['enterpictureinpicture', 'leavepictureinpicture']) document.addEventListener(e, () => setTimeout(() => { stop.abort(); done(now()); }), { capture: true, signal: stop.signal }); })`)
+      .catch(() => null);
+    if (on === null || tab.following !== turn) return;
+    tab.floating = on;
+    push();
+  }
+}
 function everyday(tab) {
   const { wc, temporary } = tab;
   const follow = () => {
@@ -428,6 +439,7 @@ function everyday(tab) {
   wc.on('page-favicon-updated', (_e, urls) => loadIcon(tab, urls).catch(() => {}));
   wc.on('audio-state-changed', push);
   wc.on('dom-ready', () => {
+    followVideo(tab);
     wc.executeJavaScript(JSON_VIEW).catch(() => {});
     if (tab.steps) tab.call('record', true).catch(() => {});
     if (tab.picking) tab.call('pick', true).catch(() => {});
@@ -1302,7 +1314,6 @@ const commands = {
     const now = await tab.wc.executeJavaScript(`(async () => { if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return 'off'; } const v = [...document.querySelectorAll('video')].filter((x) => x.readyState > 1).sort((a, b) => b.clientWidth - a.clientWidth)[0]; if (!v) return 'none'; v.disablePictureInPicture = false; await v.requestPictureInPicture(); return 'on'; })()`, true).catch((e) => e.message);
     if (now === 'none') notify(L('There is no video on this page'));
     else if (!['on', 'off'].includes(now)) notify(L`Picture in picture did not start: ${now}`);
-    tab.floating = now === 'on';
     push();
   },
   testTab: ({ partition, token }) => (ISOLATED ? openTestTab(`test-${partition}`, token) : null),
