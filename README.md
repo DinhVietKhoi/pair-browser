@@ -1,12 +1,11 @@
 <div align="center">
 
-<a href="https://github.com/DinhVietKhoi/pair-browser/releases/latest"><img src="assets/readme/banner-en.png" width="100%" alt="Pair Browser. Point at the bug. Your agent fixes it."></a>
+<a href="https://github.com/DinhVietKhoi/pair-browser/releases"><img src="assets/readme/banner-en.png" width="100%" alt="Pair Browser. Point at the bug. Your agent fixes it."></a>
 
-<br><br>
 
-[![macOS](https://img.shields.io/badge/Download-macOS-5B3DF5?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/latest) [![Windows](https://img.shields.io/badge/Download-Windows-B84E2E?style=for-the-badge)](https://github.com/DinhVietKhoi/pair-browser/releases/latest) [![Linux](https://img.shields.io/badge/Download-Linux-0F7A4B?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/latest)
+[![macOS](https://img.shields.io/badge/Download-macOS-5B3DF5?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases) [![Windows](https://img.shields.io/badge/Download-Windows-B84E2E?style=for-the-badge)](https://github.com/DinhVietKhoi/pair-browser/releases) [![Linux](https://img.shields.io/badge/Download-Linux-0F7A4B?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases)
 
-[![Version](https://img.shields.io/github/v/release/DinhVietKhoi/pair-browser?color=5B3DF5&label=version)](https://github.com/DinhVietKhoi/pair-browser/releases/latest) [![License](https://img.shields.io/badge/license-MIT-C13584)](LICENSE) · [Tiếng Việt](README.vi.md)
+[![Version](https://img.shields.io/github/v/release/DinhVietKhoi/pair-browser?include_prereleases&color=5B3DF5&label=version)](https://github.com/DinhVietKhoi/pair-browser/releases) [![License](https://img.shields.io/badge/license-MIT-C13584)](LICENSE) · [Tiếng Việt](README.vi.md)
 
 </div>
 
@@ -29,7 +28,7 @@ Works with **Claude Code · Codex · Gemini CLI · VS Code · Cursor** and any o
 
 ## Three minutes to start
 
-1. **[Download](https://github.com/DinhVietKhoi/pair-browser/releases/latest)** and open it. The first start is blocked once, see [Install](#install).
+1. **[Download](https://github.com/DinhVietKhoi/pair-browser/releases)** and open it. The first start is blocked once, see [Install](#install).
 2. Open **Settings > Agents**, press **Copy message** and paste it to your agent. It connects itself.
 3. Start your dev server, press **⌘⇧E** (Ctrl+Shift+E), and click what looks wrong.
 

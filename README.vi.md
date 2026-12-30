@@ -1,12 +1,11 @@
 <div align="center">
 
-<a href="https://github.com/DinhVietKhoi/pair-browser/releases/latest"><img src="assets/readme/banner-vi.png" width="100%" alt="Pair Browser. Chỉ vào chỗ lỗi. AI sửa cho bạn."></a>
+<a href="https://github.com/DinhVietKhoi/pair-browser/releases"><img src="assets/readme/banner-vi.png" width="100%" alt="Pair Browser. Chỉ vào chỗ lỗi. AI sửa cho bạn."></a>
 
-<br><br>
 
-[![macOS](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-macOS-5B3DF5?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/latest) [![Windows](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-Windows-B84E2E?style=for-the-badge)](https://github.com/DinhVietKhoi/pair-browser/releases/latest) [![Linux](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-Linux-0F7A4B?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases/latest)
+[![macOS](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-macOS-5B3DF5?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases) [![Windows](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-Windows-B84E2E?style=for-the-badge)](https://github.com/DinhVietKhoi/pair-browser/releases) [![Linux](https://img.shields.io/badge/T%E1%BA%A3i%20v%E1%BB%81-Linux-0F7A4B?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/DinhVietKhoi/pair-browser/releases)
 
-[![Version](https://img.shields.io/github/v/release/DinhVietKhoi/pair-browser?color=5B3DF5&label=version)](https://github.com/DinhVietKhoi/pair-browser/releases/latest) [![License](https://img.shields.io/badge/license-MIT-C13584)](LICENSE) · [English](README.md)
+[![Version](https://img.shields.io/github/v/release/DinhVietKhoi/pair-browser?include_prereleases&color=5B3DF5&label=version)](https://github.com/DinhVietKhoi/pair-browser/releases) [![License](https://img.shields.io/badge/license-MIT-C13584)](LICENSE) · [English](README.md)
 
 </div>
 
@@ -29,7 +28,7 @@ Dùng được với **Claude Code · Codex · Gemini CLI · VS Code · Cursor**
 
 ## Bắt đầu trong ba phút
 
-1. **[Tải về](https://github.com/DinhVietKhoi/pair-browser/releases/latest)** rồi mở lên. Lần mở đầu bị chặn một lần, xem [Cài đặt](#cài-đặt).
+1. **[Tải về](https://github.com/DinhVietKhoi/pair-browser/releases)** rồi mở lên. Lần mở đầu bị chặn một lần, xem [Cài đặt](#cài-đặt).
 2. Vào **Cài đặt > Agent**, bấm **Copy tin nhắn** rồi dán cho AI. Nó tự kết nối.
 3. Chạy dev server, bấm **⌘⇧E** (Ctrl+Shift+E) rồi bấm vào chỗ bị sai.
 
