@@ -15,7 +15,7 @@ export function launchApp(extra = [], env = {}, options = {}) {
   return spawn(command, [...args, ...(process.env.PAIR_ARGS?.split(' ').filter(Boolean) ?? []), ...extra], { stdio: 'ignore', env: all, ...options });
 }
 
-export function startIsolated({ show = false, args = [] } = {}) {
+export function startIsolated({ show = false, args = [], stdio = 'ignore' } = {}) {
   for (const name of readdirSync(tmpdir()).filter((n) => n.startsWith(PREFIX))) {
     const dir = join(tmpdir(), name);
     try {
@@ -23,7 +23,7 @@ export function startIsolated({ show = false, args = [] } = {}) {
     } catch {}
   }
   const home = mkdtempSync(join(tmpdir(), PREFIX));
-  const child = launchApp(['--force-color-profile=srgb', ...args], { PAIR_HOME: home, PAIR_CONFIG: process.env.PAIR_CONFIG ?? join(HOME, 'config.mjs'), PAIR_ISOLATED: '1', PAIR_PARENT: String(process.pid), PAIR_HIDDEN: show ? '0' : '1' });
+  const child = launchApp(['--force-color-profile=srgb', ...args], { PAIR_HOME: home, PAIR_CONFIG: process.env.PAIR_CONFIG ?? join(HOME, 'config.mjs'), PAIR_ISOLATED: '1', PAIR_PARENT: String(process.pid), PAIR_HIDDEN: show ? '0' : '1' }, { stdio });
   child.on('error', () => {});
   const gone = new Promise((r) => child.once('exit', r));
   let stopped = null;

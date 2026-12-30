@@ -148,7 +148,19 @@ Agent bấm, gõ, kéo thả, upload file, trả lời hộp confirm, giả resp
 - `compare`: so hai ảnh theo pixel, hoặc so hai trang theo vai trò (tiêu đề, nút, ô nhập, tag, bảng) để thấy chỗ lệch cỡ chữ, khoảng cách, màu.
 - `report`: một trang HTML đạt / hỏng kèm ảnh cho người xem.
 
-Script Playwright cũng chạy được, file nằm trong thư mục dữ liệu của app sau lần mở đầu tiên:
+### Bộ test Playwright của bạn
+
+Chạy test có sẵn của dự án, đứng ở thư mục dự án đó. Không sửa spec, không thêm gì vào dự án:
+
+```sh
+node "<thư mục dữ liệu>/playwright-test.mjs" e2e/login.spec.ts --workers 5
+```
+
+Tham số giống `playwright test`, dùng đúng config, `webServer`, reporter và `@playwright/test` của dự án. Mỗi worker có một Pair Browser ẩn riêng, thêm `--headed` nếu muốn nhìn. Dự án chạy test qua script riêng thì đặt `NODE_OPTIONS="--import=file:///<thư mục dữ liệu>/playwright-test.mjs"` (dấu cách trong đường dẫn viết là `%20`).
+
+Chỉ project `chromium` chạy trên Pair, `firefox` và `webkit` vẫn mở như thường. Không quay video; trace chỉ có các bước của test, không có hình trang. HTTP credentials, proxy và client certificate chưa hỗ trợ, gặp thì test dừng và báo rõ. Đồng hồ giả dùng chung cho các context đang mở cùng lúc.
+
+Script tự viết cũng gọi được:
 
 ```js
 import { launch } from '<thư mục dữ liệu>/playwright.mjs';
@@ -156,7 +168,9 @@ const browser = await launch(chromium); // thay cho chromium.launch()
 const context = await browser.newContext();
 ```
 
-Trang là trang Playwright bình thường. Context hỗ trợ cookies, routes, init script, sự kiện và `waitForEvent`, popup, cấp quyền, ngắt mạng, `storageState`, `request`, múi giờ, ngôn ngữ, viewport, device scale, `ignoreHTTPSErrors` và `baseURL`. Option chưa hỗ trợ (ví dụ quay video) sẽ báo lỗi chứ không bị bỏ qua. Chưa có tracing.
+Trang là trang Playwright bình thường. Option chưa hỗ trợ (ví dụ quay video) sẽ báo lỗi chứ không bị bỏ qua.
+
+Hai file này nằm trong thư mục dữ liệu của app sau lần mở đầu tiên: macOS `~/Library/Application Support/pair-browser`, Windows `%APPDATA%\pair-browser`, Linux `~/.config/pair-browser`.
 
 ## Cấu hình
 

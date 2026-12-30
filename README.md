@@ -190,7 +190,19 @@ Files to upload must be in the temp folder, `shotsDir` or a folder listed in `fi
 
 Add `--isolated` to the MCP command and each agent session gets its own hidden browser with empty cookies, deleted when the session ends. Several agents can then test at once. Add `--show` to watch. `config.mjs` still applies; saved profiles and their sign-ins do not.
 
-Playwright scripts run in it too. The file is in the app's data folder after the first start:
+### Your Playwright tests
+
+Run the tests a project already has, from the folder of that project. No spec changes and nothing is added to the project:
+
+```sh
+node "<data folder>/playwright-test.mjs" e2e/login.spec.ts --workers 5
+```
+
+It takes the same arguments as `playwright test` and uses the project's own config, `webServer`, reporters and `@playwright/test`. Each worker gets its own hidden Pair Browser; add `--headed` to watch. When a script of the project starts the tests, set `NODE_OPTIONS="--import=file:///<data folder>/playwright-test.mjs"` instead (write spaces in the path as `%20`).
+
+Only `chromium` projects run in Pair Browser; `firefox` and `webkit` start as usual. Video is not recorded, and a trace holds the steps of the test but not the page. HTTP credentials, proxy and client certificates are not supported and stop the test with a message. A fake clock is shared by the contexts that are open at the same time.
+
+Your own scripts can start it too:
 
 ```js
 import { launch } from '<data folder>/playwright.mjs';
@@ -198,7 +210,9 @@ const browser = await launch(chromium); // instead of chromium.launch()
 const context = await browser.newContext();
 ```
 
-Pages are ordinary Playwright pages. Contexts support cookies, routes, init scripts, events and `waitForEvent`, popups, permissions, offline mode, `storageState`, `request`, time zone, locale, viewport, device scale, `ignoreHTTPSErrors` and `baseURL`. An option that is not supported, such as video, throws an error instead of being ignored. There is no tracing.
+Pages are ordinary Playwright pages. An option that is not supported, such as video, throws an error instead of being ignored.
+
+Both files are in the app's data folder after the first start: `~/Library/Application Support/pair-browser` on macOS, `%APPDATA%\pair-browser` on Windows, `~/.config/pair-browser` on Linux.
 
 ## Configure
 
