@@ -117,8 +117,8 @@ test('confirm boxes are dismissed unless the step accepts', async () => {
   assert.equal(await a.read('said'), 'deleted');
 });
 
-test('a hidden browser shows nothing for a confirm box, a menu or full screen', { skip: process.platform !== 'darwin' && 'asks macOS which windows are on screen' }, async () => {
-  const look = `ObjC.import('CoreGraphics'); ObjC.import('Foundation'); let n = 0; const seen = []; const end = Date.now() + 4000;
+test('a hidden browser shows nothing for a confirm box or full screen', { skip: process.platform !== 'darwin' && 'asks macOS which windows are on screen' }, async () => {
+  const look = `ObjC.import('CoreGraphics'); ObjC.import('Foundation'); let n = 0; const seen = []; const end = Date.now() + ${process.env.CI ? 15000 : 4000};
     while (Date.now() < end) { n++; for (const w of ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(1, 0)))) if (w.kCGWindowOwnerName === 'Electron' && w.kCGWindowAlpha > 0) seen.push(w.kCGWindowBounds.Width + 'x' + w.kCGWindowBounds.Height); delay(0.01); }
     JSON.stringify({ n, seen: [...new Set(seen)] })`;
   const looking = promisify(execFile)('osascript', ['-l', 'JavaScript', '-e', look]);
