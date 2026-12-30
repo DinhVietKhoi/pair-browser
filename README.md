@@ -69,7 +69,7 @@ It has no extensions and plays no Netflix. See [what it does not do](#what-it-do
 - **Sync** keeps bookmarks, tab sets, environments and profile names the same on your computers through a folder in your own iCloud, Google Drive, Dropbox or OneDrive. There is no account and no server. Passwords, sign-ins and history are not synced, and the files in that folder are not encrypted.
 - **Address bar**: `@yt cats` searches YouTube (also `@gh`, `@maps`, `@img`, `@wiki`, `@npm`, `@mdn`, `@so`), `12*3.5` shows the result, and `>` lists every command: another search engine, video speed, save as PDF, copy a link without tracking, close duplicate tabs.
 - **Reading view** shows only the article. **Translate with Google** opens a translated copy; it sends the page address to Google, so it is off for private profiles and dev sites.
-- Drag tabs to reorder them, private tabs, history (⌘Y), downloads (⌘J), bookmarks with import from Chrome, Brave, Cốc Cốc and Edge, find in page, picture in picture, full-page screenshots, color picker, per-site data clearing, permission prompts, and pop-ups only after a click.
+- Drag tabs to reorder them, private tabs, history (⌘Y), downloads (⌘J), bookmarks in a bar under the address (⇧⌘B hides it) with import from Chrome, Brave, Cốc Cốc and Edge, find in page, picture in picture, full-page screenshots, color picker, per-site data clearing, permission prompts, and pop-ups only after a click.
 - On ordinary sites the dev panel disappears and nothing is recorded.
 
 ## Memory

@@ -685,6 +685,7 @@ function shortcut(input) {
   else if (key === '=' || key === '+') tab?.wc.setZoomLevel(Math.min(tab.wc.getZoomLevel() + 0.5, 5));
   else if (key === '-') tab?.wc.setZoomLevel(Math.max(tab.wc.getZoomLevel() - 0.5, -4));
   else if (key === 'd') commands.bookmark();
+  else if (key === 'b' && input.shift) commands.setting({ name: 'shelf', value: settings.get().shelf === false });
   else if (key === 'g' && input.shift) commands.grid();
   else if (key === 'p' && input.shift) focusAddress('>');
   else if (key === (MAC ? 'y' : 'h') || (key === 'h' && input.shift)) openPanel('history');
@@ -786,6 +787,7 @@ function pushHere() {
         sessions: [...live].map(([id, a]) => ({ id, ...a, tabs: [...tabs.values()].filter((t) => t.owner === id).length })),
         engine: engine(),
         engines: Object.entries(ENGINES).map(([id, [name]]) => ({ id, name })),
+        shelf: settings.get().shelf === false ? [] : listBookmarks().reverse().slice(0, 40),
         starred: !!tab && isBookmarked(tab.wc.getURL()),
         bookmarks: listBookmarks().slice(-12),
         recent: recent(),
@@ -1201,6 +1203,23 @@ const commands = {
     if (tab) toggleBookmark(tab.wc.getURL(), tab.wc.getTitle());
     push();
   },
+  bookmarkMenu: ({ url }) => {
+    const act = (label, click) => ({ label, click: AsyncLocalStorage.bind(click) });
+    Menu.buildFromTemplate([
+      act(L('Open in New Tab'), () => commands.openNew({ url })),
+      act(L('Remove Bookmark'), () => commands.dropBookmark({ url })),
+      { type: 'separator' },
+      act(L('Hide the Bookmarks Bar'), () => commands.setting({ name: 'shelf', value: false }))
+    ]).popup({ window: W.win });
+  },
+  allBookmarks: ({ from = 0 }) => {
+    const rest = listBookmarks().reverse().slice(from, from + 200);
+    if (rest.length) Menu.buildFromTemplate(rest.map((b) => ({ label: (b.title || hostOf(b.url)).slice(0, 60).replaceAll('&', '&&'), click: AsyncLocalStorage.bind(() => commands.go({ url: b.url })) }))).popup({ window: W.win });
+  },
+  openNew: ({ url }) => {
+    commands.new();
+    commands.go({ url });
+  },
   find: ({ text, next, back }) => {
     const wc = tabs.get(W.active)?.wc;
     if (!wc) return;
@@ -1222,6 +1241,7 @@ const commands = {
     lang: settings.get().lang ?? 'system',
     engine: engine(),
     restore: settings.get().restore !== false,
+    shelf: settings.get().shelf !== false,
     sleep: sleepMinutes(),
     light: light(),
     pauseMedia: !!settings.get().pauseMedia,
@@ -1242,7 +1262,7 @@ const commands = {
     push();
   },
   setting: async ({ name, value }) => {
-    const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], lang: ['system', 'en', 'vi'], sleep: [0, 5, 10, 30, 60], pauseMedia: [true, false], side: [true, false] };
+    const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], lang: ['system', 'en', 'vi'], sleep: [0, 5, 10, 30, 60], pauseMedia: [true, false], side: [true, false], shelf: [true, false] };
     if (!allowed[name]?.includes(value)) return;
     settings.set({ ...settings.get(), [name]: value });
     if (name === 'theme') nativeTheme.themeSource = value;
@@ -1664,7 +1684,7 @@ const tools = {
     check(t.wc.getURL());
     const { pathname, host } = new URL(address);
     const title = name ?? `${host}${pathname}`;
-    keepResult(client, { name: title, ok: r.ok, about: r.lines[0], items: r.all, pictures: r.pictures });
+    keepResult(client, { name: title, ok: r.ok, about: r.tried, items: r.all, pictures: r.pictures });
     return { report: [`${pathname}: ${r.lines[0]}, ${((Date.now() - began) / 1000).toFixed(1)} s`, ...r.lines.slice(1)].join('\n') };
   },
   async save_flow(client, { name, tab: id, start, steps }) {

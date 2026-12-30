@@ -18,7 +18,7 @@ const CSS = `:root{color-scheme:light dark;--bg:#fff;--soft:#f4f4f6;--ink:#1b1b2
 h1{font-size:26px;line-height:1.25;margin:0 0 4px}h2{font-size:18px;margin:0;overflow-wrap:anywhere}.dim{color:var(--dim)}.sum{display:flex;flex-wrap:wrap;gap:10px 28px;margin:18px 0 26px;font-size:18px;font-weight:600}
 .good{color:var(--good)}.bad{color:var(--bad)}nav{margin-bottom:28px;border:1px solid var(--line);border-radius:10px;overflow:hidden}nav a{display:flex;gap:14px;padding:9px 14px;color:inherit;text-decoration:none}nav a+a{border-top:1px solid var(--line)}nav a:hover{background:var(--soft)}nav b{flex:0 0 64px}
 section{padding:22px 0;border-top:1px solid var(--line)}header{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline}ol{padding-left:22px;margin:12px 0}li{margin:0 0 12px;overflow-wrap:anywhere}li img{display:block;margin-top:8px}
-img{max-width:100%;border:1px solid var(--line);border-radius:8px}.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:16px;align-items:start}figure{margin:0}figcaption{color:var(--dim);font-size:13px}`;
+img{max-width:100%;border:1px solid var(--line);border-radius:8px}.shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:16px;align-items:start}figure{margin:0}figure img{max-height:560px}figcaption{color:var(--dim);font-size:13px}`;
 
 export async function writeReport(path, { title, results }) {
   const passed = results.filter((r) => r.ok).length;
@@ -27,7 +27,7 @@ export async function writeReport(path, { title, results }) {
     results.map(async (r, i) => {
       const items = await Promise.all(r.items.map(async (x) => {
         const src = x.shot && (await image(x.shot, 1000));
-        return `<li>${esc(x.text)}${src ? `<img alt="${esc(L('Where the problem is'))}" src="${src}">` : ''}</li>`;
+        return `<li>${x.kind ? `<b>${esc(L(x.kind))}</b>` : ''}${esc(x.text)}${src ? `<img alt="${esc(L('Where the problem is'))}" src="${src}">` : ''}</li>`;
       }));
       const shots = await Promise.all(r.pictures.slice(0, 8).map(async (p) => {
         const src = await image(p.path, 900);

@@ -791,6 +791,7 @@ async function showSettings(open = section) {
       found.length > 0 && row(L('Bring bookmarks from'), L('Copies them. The other browser is not changed.'), h('div', { class: 'row' }, found.map((name) => button(name, () => cmd('importBookmarks', { name })))))
     ],
     Tabs: [
+      row(L('Bookmarks bar'), L('Shows bookmarks under the address bar.'), flip(L('Bookmarks bar'), s.shelf, set('shelf'))),
       row(L('Reopen tabs at start'), L('Continue where you left off.'), flip(L('Reopen tabs at start'), s.restore, set('restore'))),
       row(L('Sleep unused tabs'), L('Frees memory. A tab wakes up when you go back to it.'), choice(L('Sleep unused tabs'), s.sleep, [[5, L('After 5 minutes')], [10, L('After 10 minutes')], [30, L('After 30 minutes')], [60, L('After 1 hour')], [0, L('Never')]], (v) => set('sleep')(Number(v)))),
       row(L('Light grid'), L('Only the page you use runs in the grid. The others are pictures until you click them.'), flip(L('Light grid'), s.light, (on) => cmd('light', { on }))),
@@ -875,6 +876,7 @@ function drawBar(tab) {
   document.body.classList.toggle('noside', !state.side);
   render($('saved'), state.bookmarks, () => state.bookmarks.map(tile('dropBookmark')));
   render($('recent'), state.recent, () => state.recent.map(tile('forget')));
+  drawShelf();
   $('marks').hidden = !state.bookmarks.length;
   $('latest').hidden = !state.recent.length;
   $('servers').hidden = !state.local.length;
@@ -1079,6 +1081,24 @@ function drawPanes() {
   $('pane').scrollTop = changedPane ? 0 : top;
 }
 
+function drawShelf() {
+  const [list, more] = $('shelf').children;
+  $('shelf').hidden = !state.shelf.length;
+  render(list, state.shelf, () => state.shelf.map((p) => h('button', {
+    title: `${p.title || hostOf(p.url)}\n${p.url}`, oncontextmenu: (e) => { e.preventDefault(); cmd('bookmarkMenu', { url: p.url }); },
+    onclick: (e) => cmd(e.metaKey || e.ctrlKey ? 'openNew' : 'go', { url: p.url }), onauxclick: (e) => e.button === 1 && cmd('openNew', { url: p.url })
+  }, face(p), h('span', {}, p.title || hostOf(p.url)))));
+  if (!state.shelf.length) return;
+  more.hidden = false;
+  const fits = [...list.children].filter((b) => {
+    const seen = b.offsetTop < 10;
+    b.style.visibility = seen ? '' : 'hidden';
+    return seen;
+  }).length;
+  more.hidden = fits === list.children.length && state.shelf.length < 40;
+  more.onclick = () => cmd('allBookmarks', { from: fits });
+}
+window.addEventListener('resize', () => state && drawShelf());
 const TIGHT = ['tight-1', 'tight-2', 'tight-3', 'tight-4', 'tight-5'];
 function fitBar() {
   const bar = document.querySelector('.bar');

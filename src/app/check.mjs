@@ -72,6 +72,7 @@ export async function runCheck(t, { load, wanted, themes, widths, data = [], dir
     grounds.add(r.background);
     if (r.blank) await add('blank', r.blank, label);
     for (const i of r.issues) if (!only || only.includes(i.kind)) await add(i.kind, i.text, label, { count: i.count, ref: i.ref, key: i.key });
+    if (r.issues.length) await t.evaluate('scrollTo(0, 0)');
   };
   const picture = async (label) => {
     const path = await t.shot({ path: join(dir, `page-${label.replace(/\W+/g, '-')}.png`) }).catch(() => null);
@@ -167,11 +168,12 @@ export async function runCheck(t, { load, wanted, themes, widths, data = [], dir
   for (const f of byStatus.values()) f.text = `HTTP ${f.status} ${f.names.slice(0, 5).join(', ')}${f.names.length > 5 ? ` and ${f.names.length - 5} more` : ''}`;
   const list = [...found.values()].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || b.seen.size - a.seen.size || b.count - a.count);
   const dataOf = (f) => [...f.seen].filter((s) => s.startsWith('data ')).map((s) => s.slice(5));
-  const text = (f) => {
+  const detail = (f) => {
     const states = dataOf(f);
     const where = states.length === f.seen.size ? ` [${states.join(', ')} data]` : whereText(new Set([...f.seen].filter((s) => !s.startsWith('data '))), passes);
-    return `${NAMES[f.kind]}${f.count > 1 ? ` ×${f.count}` : ''}${where}: ${f.text}${f.at ? ` — ${f.at}` : ''}${f.shot ? ` (${f.shot}.png)` : ''}`;
+    return `${f.count > 1 ? ` ×${f.count}` : ''}${where}: ${f.text}${f.at ? ` — ${f.at}` : ''}`;
   };
+  const text = (f) => `${NAMES[f.kind]}${detail(f)}${f.shot ? ` (${f.shot}.png)` : ''}`;
   const tried = `${themes ? `${themes.join(' + ')}, ` : ''}${widths.join(' + ')} px${data.length ? `, data ${data.join(' + ')}` : ''}`;
   const lines = [list.length ? `${list.length} ${list.length === 1 ? 'problem' : 'problems'} (${tried})` : `no problems (${tried})`];
   const extra = notes.length + (shots ? 1 : 0);
@@ -181,5 +183,5 @@ export async function runCheck(t, { load, wanted, themes, widths, data = [], dir
   if (shown.length < list.length) lines.push(`- … ${list.length - shown.length} more: ${[...new Set(list.slice(shown.length).map((f) => NAMES[f.kind]))].join(', ')}`);
   for (const n of [...new Set(notes)].slice(0, shots ? 3 : 4)) lines.push(`note: ${n}`);
   if (shots) lines.push(`crops: ${dir}`);
-  return { ok: !list.length, lines, all: list.map((f) => ({ text: text(f), shot: f.shot ? join(dir, `${f.shot}.png`) : null })), notes: [...new Set(notes)], pictures };
+  return { ok: !list.length, lines, tried, all: list.map((f) => ({ kind: NAMES[f.kind], text: detail(f), shot: f.shot ? join(dir, `${f.shot}.png`) : null })), notes: [...new Set(notes)], pictures };
 }

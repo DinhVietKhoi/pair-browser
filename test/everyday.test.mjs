@@ -133,6 +133,17 @@ test('agents see dev tabs but not other sites the user has open', async () => {
 test('bookmarks, history suggestions and find in page', async () => {
   await cmd('bookmark');
   await until('star', async () => (await state()).starred);
+  await until('the bookmarks bar', () => ui("!$('shelf').hidden && document.querySelectorAll('#shelf > div button').length === 1"));
+  assert.equal(await ui("$('shelf').lastElementChild.hidden"), true);
+  const had = (await state()).tabs.length;
+  await ui("document.querySelector('#shelf > div button').dispatchEvent(new MouseEvent('click', { ctrlKey: true })); 0");
+  await until('opened in a new tab', async () => { const s = await state(); return s.tabs.length === had + 1 && s.tabs.find((t) => t.id === s.active)?.url.endsWith('/a'); });
+  await cmd('close', { id: (await state()).active });
+  await until('back on the first tab', async () => (await state()).starred);
+  await cmd('setting', { name: 'shelf', value: false });
+  await until('no bar', () => ui("$('shelf').hidden"));
+  await cmd('setting', { name: 'shelf', value: true });
+  await until('the bar again', () => ui("!$('shelf').hidden"));
   assert.match((await cmd('suggest', { text: 'page /a' }))[0].url, /\/a$/);
   await ui(`window.pair.on('found', (f) => (window.hits = f.of))`);
   await cmd('find', { text: 'needle' });
