@@ -11,7 +11,7 @@ import { createAdblock } from './adblock.mjs';
 import { startBridge } from './bridge.mjs';
 import { placeOf, runCheck, STATES } from './check.mjs';
 import { config, DOWNLOADS, FLOWS, ISOLATED, projectNamed, projectOf, SHOTS, useDownloads } from './config.mjs';
-import { addBookmarks, clearHistory, contextMenu, handleDownloads, isBookmarked, lastSession, alreadyMayUse, dropBookmark, dropSet, listSets, saveSet, forget, keepIcon, listBookmarks, listDownloads, listHistory, mayUse, recent, store, suggest, toggleBookmark, visited } from './daily.mjs';
+import { addBookmarks, addressOf, clearHistory, contextMenu, handleDownloads, isBookmarked, lastSession, alreadyMayUse, dropBookmark, dropSet, listSets, saveSet, forget, keepIcon, listBookmarks, listDownloads, listHistory, mayUse, recent, store, suggest, toggleBookmark, visited } from './daily.mjs';
 import { compare, compareRoles } from './compare.mjs';
 import { filled, flowStore, stepText, variablesOf, withoutSecretValues } from './flows.mjs';
 import { calc, cleanUrl, ENGINES, searchUrl, siteSearch } from './find.mjs';
@@ -1030,6 +1030,7 @@ const commands = {
     const { response } = await dialog.showMessageBox(W.win, { type: 'question', message: L`Delete the profile ${p.label}?`, detail: L('Its tabs close and its sign-ins are erased. Saved passwords and bookmarks are kept.'), buttons: [L('Delete Profile'), L('Cancel')], defaultId: 1, cancelId: 1 });
     if (response) return;
     for (const t of ordered()) if (t.partition === p.partition) closeTab(t.id);
+    for (let i = closed.length; i--; ) if (closed[i].partition === p.partition) closed.splice(i, 1);
     await session.fromPartition(p.partition).clearData();
     dropProfile(id);
     push();
@@ -1150,8 +1151,8 @@ const commands = {
     if (last && !(tabs.has(id) && blank(t))) newTab({ partition: p.partition, label: p.label, isPrivate: p.isPrivate });
     closeTab(id);
   },
-  go: ({ url }) => {
-    let u = url.trim();
+  go: (to) => {
+    let u = addressOf(to).trim();
     if (/^\d{4,5}(\/|$)/.test(u)) u = `http://localhost:${u}`;
     else if (/^(localhost|127\.)/.test(u)) u = `http://${u}`;
     else if (!/^https?:\/\//.test(u)) u = /^[^\s/]+\.[a-z]{2,}(\/|$|:)/i.test(u) ? `https://${u}` : searchUrl(u, engine());
@@ -1225,7 +1226,8 @@ const commands = {
     if (tab) toggleBookmark(tab.wc.getURL(), tab.wc.getTitle());
     push();
   },
-  bookmarkMenu: ({ url }) => {
+  bookmarkMenu: (to) => {
+    const url = addressOf(to);
     const act = (label, click) => ({ label, click: AsyncLocalStorage.bind(click) });
     Menu.buildFromTemplate([
       act(L('Open in New Tab'), () => commands.openNew({ url })),
@@ -1238,9 +1240,9 @@ const commands = {
     const rest = listBookmarks().reverse().slice(from, from + 200);
     if (rest.length) Menu.buildFromTemplate(rest.map((b) => ({ label: (b.title || hostOf(b.url)).slice(0, 60).replaceAll('&', '&&'), click: AsyncLocalStorage.bind(() => commands.go({ url: b.url })) }))).popup({ window: W.win });
   },
-  openNew: ({ url }) => {
+  openNew: (to) => {
     commands.new();
-    commands.go({ url });
+    commands.go(to);
   },
   find: ({ text, next, back }) => {
     const wc = tabs.get(W.active)?.wc;
@@ -1352,8 +1354,8 @@ const commands = {
     forget(url);
     push();
   },
-  dropBookmark: ({ url }) => {
-    dropBookmark(url);
+  dropBookmark: (to) => {
+    dropBookmark(addressOf(to));
     push();
   },
   downloads: () => listDownloads(),
@@ -1701,7 +1703,7 @@ const tools = {
       let r;
       if (full && !opened) r = await visit(t, full);
       opened = true;
-      if (!theme) return r ?? { mark: t.mark(), settled: true };
+      if (!theme) return r ?? { mark: t.loadedAt ?? 0, settled: true };
       kept ??= { value: (await t.evaluate(`localStorage.getItem(${key})`)).value, scheme: t.features?.['prefers-color-scheme'] };
       const mark = r && r.note ? t.mark() : (r?.mark ?? t.mark());
       if (r && kept.value === null && theme === 'light' && !t.features?.['prefers-color-scheme']) {
@@ -1756,7 +1758,8 @@ const tools = {
     check(url);
     const t = current ?? agentTab(client, { partition: `agent-${client.id}`, label: 'not signed in' });
     const began = Date.now();
-    const visited = await recorded(client, name, () => visit(t, url));
+    const title = base ? `${name}, ${new URL(url).host}` : name;
+    const visited = await recorded(client, title, () => visit(t, url));
     const { done, failed } = await t.perform(steps);
     check(t.wc.getURL());
     const took = `${((Date.now() - began) / 1000).toFixed(1)} s`;
@@ -1768,7 +1771,7 @@ const tools = {
     else for (const d of done.filter((x) => x.read !== undefined)) lines.push(`step ${d.step} read: ${d.read.slice(0, 300)}`);
     lines.push(...errors.map((e) => `- ${e}`));
     if (failed && shot) lines.push(`screenshot: ${shot}`);
-    keepResult(client, { name, ok: !failed, about: lines[0], items: lines.slice(1).filter((l) => !l.startsWith('screenshot')).map((text) => ({ text })), pictures: shot ? [{ label: name, path: shot }] : [] });
+    keepResult(client, { name: title, ok: !failed, about: lines[0], items: lines.slice(1).filter((l) => !l.startsWith('screenshot')).map((text) => ({ text })), pictures: shot ? [{ label: name, path: shot }] : [] });
     return { report: lines.join('\n') };
   },
   async report(client, { title }) {

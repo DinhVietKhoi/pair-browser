@@ -77,6 +77,9 @@ export class Tab extends EventEmitter {
       this.placed = null;
       if (this.area) this.layout(this.area, this.fit, this.cell).catch(() => {});
     });
+    this.wc.on('did-start-navigation', (d) => {
+      if (d.isMainFrame && !d.isSameDocument) this.loadedAt = this.seq;
+    });
     this.wc.on('render-process-gone', (_e, d) => this.addError('crash', `page crashed: ${d.reason}`));
   }
 

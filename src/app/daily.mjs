@@ -3,6 +3,7 @@ import { cleanUrl } from './find.mjs';
 import { withoutSecrets } from './policy.mjs';
 import { app, clipboard, dialog, Menu, shell, systemPreferences } from 'electron';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join, parse } from 'node:path';
 import { DOWNLOADS, SHOTS } from './config.mjs';
 
@@ -111,7 +112,9 @@ export const recent = () => {
     .map(([url, h]) => ({ url, title: h.title, icon: faceOf(url) }));
 };
 export const isBookmarked = (url) => bookmarks.get().some((b) => b.url === url);
-export const listBookmarks = () => bookmarks.get().map((b) => ({ ...b, icon: faceOf(b.url) }));
+export const listBookmarks = () => bookmarks.get().map((b) => ({ ...b, mark: markOf(b.url), icon: faceOf(b.url) }));
+const markOf = (url) => createHash('sha1').update(url).digest('hex').slice(0, 10);
+export const addressOf = ({ mark, url }) => (mark && bookmarks.get().find((b) => markOf(b.url) === mark)?.url) || url;
 export const dropBookmark = (url) => bookmarks.set(bookmarks.get().filter((b) => b.url !== url));
 export function toggleBookmark(url, title) {
   if (!/^https?:/.test(url)) return;

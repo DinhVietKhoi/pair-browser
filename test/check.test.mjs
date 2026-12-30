@@ -183,6 +183,10 @@ test('check without a url looks at the page as it is', async () => {
   await call('open', { url: `${base}/tidy` });
   const r = await call('check', { widths: [1440] });
   assert.match(r.text, /^\/tidy: no problems \(1440 px\)/);
+  await call('open', { url: `${base}/messy` });
+  const loaded = (await call('check', { widths: [1440] })).text;
+  assert.match(loaded, /console error: Price is missing/);
+  assert.match(loaded, /failed request: HTTP 500 \/api\/broken/);
 });
 
 test('check fails a page that answers with an error', async () => {

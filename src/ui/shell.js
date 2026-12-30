@@ -100,7 +100,7 @@ const hostOf = (url) => {
   }
 };
 const face = (p) => (p.icon ? h('img', { class: 'fav', src: p.icon, alt: '' }) : h('span', { class: 'letter', 'aria-hidden': 'true' }, hostOf(p.url).slice(0, 1).toUpperCase()));
-const tile = (drop) => (p) => h('div', { class: 'tile', title: p.url }, h('button', { class: 'open', onclick: () => cmd('go', { url: p.url }) }, face(p), h('span', {}, h('b', {}, p.title || hostOf(p.url)), h('span', { class: 'dim' }, hostOf(p.url)))), h('button', { class: 'shut', 'aria-label': L`Remove ${p.title}`, title: L('Remove'), onclick: () => cmd(drop, { url: p.url }) }, '×'));
+const tile = (drop) => (p) => h('div', { class: 'tile', title: p.url }, h('button', { class: 'open', onclick: () => cmd('go', { url: p.url, mark: p.mark }) }, face(p), h('span', {}, h('b', {}, p.title || hostOf(p.url)), h('span', { class: 'dim' }, hostOf(p.url)))), h('button', { class: 'shut', 'aria-label': L`Remove ${p.title}`, title: L('Remove'), onclick: () => cmd(drop, { url: p.url, mark: p.mark }) }, '×'));
 
 const folded = new Map();
 const isFolded = (g, size) => folded.get(g) ?? size > 3;
@@ -164,7 +164,7 @@ const fresh = (t) =>
     if (url) cmd('activate', { id: t.id }).then(() => cmd('go', { url }));
   } },
     h('input', { 'aria-label': L`Search or open as ${t.label}`, placeholder: L`Search or open an address as ${t.label}`, spellcheck: 'false', autocomplete: 'off', onfocus: () => state.active !== t.id && cmd('activate', { id: t.id }) }),
-    h('div', { class: 'often' }, [...new Map([...state.bookmarks, ...state.recent].map((p) => [p.url, p])).values()].slice(0, 6).map((p) => h('button', { type: 'button', title: p.url, onclick: () => cmd('activate', { id: t.id }).then(() => cmd('go', { url: p.url })) }, face(p), h('span', {}, p.title || hostOf(p.url))))));
+    h('div', { class: 'often' }, [...new Map([...state.bookmarks, ...state.recent].map((p) => [p.url, p])).values()].slice(0, 6).map((p) => h('button', { type: 'button', title: p.url, onclick: () => cmd('activate', { id: t.id }).then(() => cmd('go', { url: p.url, mark: p.mark })) }, face(p), h('span', {}, p.title || hostOf(p.url))))));
 
 const still = (t) =>
   h('button', { class: 'still', 'aria-label': L`Use ${t.title || hostOf(t.url)}`, onclick: () => cmd('activate', { id: t.id }) },
@@ -1085,8 +1085,8 @@ function drawShelf() {
   const [list, more] = $('shelf').children;
   $('shelf').hidden = !state.shelf.length;
   render(list, state.shelf, () => state.shelf.map((p) => h('button', {
-    title: `${p.title || hostOf(p.url)}\n${p.url}`, oncontextmenu: (e) => { e.preventDefault(); cmd('bookmarkMenu', { url: p.url }); },
-    onclick: (e) => cmd(e.metaKey || e.ctrlKey ? 'openNew' : 'go', { url: p.url }), onauxclick: (e) => e.button === 1 && cmd('openNew', { url: p.url })
+    title: `${p.title || hostOf(p.url)}\n${p.url}`, oncontextmenu: (e) => { e.preventDefault(); cmd('bookmarkMenu', { url: p.url, mark: p.mark }); },
+    onclick: (e) => cmd(e.metaKey || e.ctrlKey ? 'openNew' : 'go', { url: p.url, mark: p.mark }), onauxclick: (e) => e.button === 1 && cmd('openNew', { url: p.url, mark: p.mark })
   }, face(p), h('span', {}, p.title || hostOf(p.url)))));
   if (!state.shelf.length) return;
   more.hidden = false;

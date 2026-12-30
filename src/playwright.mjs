@@ -7,7 +7,8 @@ import { startIsolated } from './isolated.mjs';
 
 const SUPPORTED = ['viewport', 'storageState', 'extraHTTPHeaders', 'colorScheme', 'reducedMotion', 'baseURL', 'timezoneId', 'locale', 'userAgent', 'deviceScaleFactor', 'isMobile', 'hasTouch', 'ignoreHTTPSErrors', 'permissions', 'acceptDownloads', 'screen', 'geolocation', 'bypassCSP', 'javaScriptEnabled', 'contrast', 'forcedColors', 'offline', 'serviceWorkers'];
 const OWN_EVENTS = ['page', 'close'];
-const NETWORK = ['request', 'response', 'requestfinished', 'requestfailed', 'serviceworker'];
+const FROM_ROOT = ['request', 'response', 'requestfinished', 'requestfailed', 'serviceworker', 'weberror'];
+const PASSED = ['serviceWorkers', 'backgroundPages', ...Object.getOwnPropertyNames(EventEmitter.prototype), ...Object.getOwnPropertyNames(Object.prototype)];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const NEUTRAL = { bypassCSP: false, contrast: 'no-preference', forcedColors: 'none', javaScriptEnabled: true, locateOnlyVisible: false, offline: false, serviceWorkers: 'allow', strictSelectors: false };
 const warned = new Set();
@@ -47,6 +48,21 @@ function pipeOf(child) {
   pipe.ready = () => Promise.race([ready, sleep(200)]);
   return pipe;
 }
+
+const cookieFor = (c, address) => {
+  const url = new URL(address);
+  const domain = c.domain.replace(/^\./, '');
+  const path = c.path ?? '/';
+  const local = url.hostname === 'localhost' || url.hostname.endsWith('.localhost');
+  return (url.hostname === domain || (c.domain.startsWith('.') && url.hostname.endsWith(`.${domain}`))) && (url.pathname === path || url.pathname.startsWith(path.endsWith('/') ? path : `${path}/`)) && (!c.secure || url.protocol === 'https:' || local);
+};
+const plainCookie = ({ name, value, domain, path, expires, httpOnly, secure, sameSite }) => ({ name, value, domain, path: path ?? '/', expires: expires ?? -1, httpOnly: !!httpOnly, secure: !!secure, sameSite: sameSite ?? 'Lax' });
+const placedCookie = ({ url, ...c }) => {
+  if (!url) return plainCookie(c);
+  const { hostname, pathname, protocol } = new URL(url);
+  return plainCookie({ domain: hostname, path: pathname.slice(0, pathname.lastIndexOf('/') + 1), secure: protocol === 'https:', ...c });
+};
+const keyOf = (c) => JSON.stringify([c.name, c.domain, c.path]);
 
 const over = (own, inner) =>
   new Proxy(own, {
@@ -90,6 +106,19 @@ export async function launch(chromium, { headless = true, args = [], slowMo, run
         return open(false);
       });
   const contexts = new Set();
+  const workerHomes = new WeakMap();
+  let browserCdp;
+  const homeOfWorker = async (worker) => {
+    if (workerHomes.has(worker)) return workerHomes.get(worker);
+    const inner = remote._connection?.toImpl?.(worker);
+    const all = remote._connection?.toImpl?.(root)?._browser?._serviceWorkers;
+    const targetId = all && [...all].find(([, w]) => w === inner)?.[0];
+    if (!targetId) return null;
+    browserCdp ??= remote.newBrowserCDPSession();
+    const home = await (await browserCdp).send('Target.getTargetInfo', { targetId }).then((r) => r.targetInfo.browserContextId, () => null);
+    workerHomes.set(worker, home);
+    return home;
+  };
   const root = remote.contexts()[0];
   const byToken = new Map();
   const runner = chromium._playwright;
@@ -124,14 +153,20 @@ export async function launch(chromium, { headless = true, args = [], slowMo, run
     const pages = new Set();
     const scripts = [];
     const routes = [];
-    const bindings = [];
+    const perPage = [];
+    const jars = [];
     const listeners = [];
     const network = [];
     const sessions = new Map();
     const own = new EventEmitter();
     const saved = typeof storageState === 'string' ? JSON.parse(readFileSync(storageState, 'utf8')) : storageState;
-    const cookies = [...(saved?.cookies ?? [])];
+    let cookies = (saved?.cookies ?? []).map(placedCookie);
+    let added = [];
+    let fresh = true;
+    let seeded = false;
+    let home = null;
     let headers = extraHTTPHeaders ?? null;
+    let shut = false;
     let offline = !!options.offline;
     let place = geolocation ?? null;
     let timeout = runner?._defaultContextTimeout ?? null;
@@ -143,32 +178,89 @@ export async function launch(chromium, { headless = true, args = [], slowMo, run
     const setPermissions = (list) => command('testPermissions', { partition, list });
     const readCookies = async (urls) => {
       const cdp = some();
-      if (!cdp) return cookies;
-      return (await cdp.send(urls ? 'Network.getCookies' : 'Network.getAllCookies', urls ? { urls: [urls].flat() } : {})).cookies;
+      if (!cdp) return urls ? cookies.filter((c) => [urls].flat().some((url) => cookieFor(c, url))) : cookies;
+      return (await cdp.send(urls ? 'Network.getCookies' : 'Network.getAllCookies', urls ? { urls: [urls].flat() } : {})).cookies.map(plainCookie);
     };
-    const ownRequest = Object.fromEntries(
-      ['get', 'post', 'put', 'patch', 'delete', 'head', 'fetch'].map((method) => [
-        method,
-        async (url, o = {}) => {
-          const full = baseURL ? new URL(url, baseURL).href : url;
-          const cookie = (await readCookies(full)).map((c) => `${c.name}=${c.value}`).join('; ');
-          return root.request[method](full, { ...o, ...(ignoreHTTPSErrors && { ignoreHTTPSErrors }), headers: { ...(cookie && { cookie }), ...headers, ...o.headers } });
-        }
-      ])
-    );
     const noTrace = () => ({ start: async () => warnOnce('traces hold the steps of the test, not the page'), startChunk: async () => {}, stop: async () => {}, stopChunk: async () => {} });
-    const request = over({ ...ownRequest, tracing: noTrace(), dispose: async () => {} }, root.request);
+    const putCookies = async (list) => {
+      if (!list.length) return;
+      if (some()) return setCookies(some(), list);
+      const keys = new Set(list.map(keyOf));
+      cookies = [...cookies.filter((c) => !keys.has(keyOf(c))), ...list];
+      added.push(...list);
+    };
+    const dropCookies = async (list) => {
+      const keys = new Set(list.map(keyOf));
+      if (some()) for (const { name, domain, path } of list) await some().send('Network.deleteCookies', { name, domain, path });
+      cookies = cookies.filter((c) => !keys.has(keyOf(c)));
+      added = added.filter((c) => !keys.has(keyOf(c)));
+    };
+    let jar = null;
+    const jarFor = async (now) => {
+      const key = JSON.stringify([headers, now.map((c) => [keyOf(c), c.value]).sort()]);
+      if (jar?.key !== key) {
+        const made = await runner.request.newContext({ baseURL, userAgent, ignoreHTTPSErrors, extraHTTPHeaders: headers ?? {}, storageState: { cookies: now, origins: [] } });
+        jars.push(made);
+        jar = { key, made };
+      }
+      return jar.made;
+    };
+    const request = over({
+      tracing: noTrace(),
+      ...Object.fromEntries(
+        ['get', 'post', 'put', 'patch', 'delete', 'head', 'fetch'].map((method) => [
+          method,
+          async (...rest) => {
+            const before = await readCookies();
+            const from = await jarFor(before);
+            try {
+              return await from[method](...rest);
+            } finally {
+              const after = (await from.storageState()).cookies;
+              const old = new Map(before.map((c) => [keyOf(c), c]));
+              const kept = new Set(after.map(keyOf));
+              await putCookies(after.filter((c) => old.get(keyOf(c))?.value !== c.value));
+              await dropCookies(before.filter((c) => !kept.has(keyOf(c))));
+              jar.key = JSON.stringify([headers, after.map((c) => [keyOf(c), c.value]).sort()]);
+            }
+          }
+        ])
+      ),
+      storageState: (o) => context.storageState(o),
+      dispose: async () => {}
+    }, root.request);
     const full = (match) => (baseURL && typeof match === 'string' && match.startsWith('/') ? new URL(baseURL).origin + match : match);
     const seenAs = Object.create(root, { _options: { value: { ...root._options, baseURL } } });
 
-    const hears = (fn) => (value) => {
+    const mine = (value) => {
       const q = value.request?.() ?? value;
-      const from = !q.serviceWorker || q.serviceWorker() ? null : q.frame().page();
-      if (!from || pages.has(from)) fn(value);
+      const worker = q.serviceWorker ? q.serviceWorker() : q.page ? null : q;
+      if (worker) return contexts.size < 2 || homeOfWorker(worker).then((h) => !h || !home || h === home);
+      let page = null;
+      try {
+        page = q.page ? q.page() : q.frame().page();
+      } catch {
+        page = q._safePage?.() ?? null;
+      }
+      return page ? pages.has(page) : contexts.size < 2;
     };
-    const ownRoute = (handler) => (route, request) => {
-      const from = request.serviceWorker() ? null : request.frame().page();
-      return !from || pages.has(from) ? handler(route, request) : route.fallback();
+    const hears = (fn) => (value) => {
+      const yes = mine(value);
+      if (yes === true) fn(value);
+      else if (yes) yes.then((really) => really && fn(value));
+    };
+    const ownRoute = (handler, times = Infinity) => {
+      let left = times;
+      const own = async (route, request) => {
+        if (!(await mine(request)) || left <= 0) return route.fallback();
+        const last = --left <= 0;
+        try {
+          return await handler(route, request);
+        } finally {
+          if (last) await dropRoutes((r) => r.own === own);
+        }
+      };
+      return own;
     };
     const dropRoutes = async (test) => {
       const gone = routes.filter(test);
@@ -198,15 +290,23 @@ export async function launch(chromium, { headless = true, args = [], slowMo, run
 
     async function adopt(page, token) {
       const cdp = await root.newCDPSession(page);
+      home ??= await cdp.send('Target.getTargetInfo').then((r) => r.targetInfo.browserContextId, () => null);
       sessions.set(page, cdp);
       pages.add(page);
       page.once('close', () => {
         pages.delete(page);
         sessions.delete(page);
         byToken.delete(token);
+        if (!pages.size && !page.pairClosing) fresh = false;
       });
       page.close = async () => {
         const closed = page.isClosed() ? null : page.waitForEvent('close');
+        if (closed && pages.size === 1) {
+          const now = await readCookies().catch(() => null);
+          if (now) cookies = now;
+          page.pairClosing = !!now;
+          fresh = !!now;
+        }
         await command('closeTest', { token });
         await closed;
       };
@@ -267,10 +367,15 @@ export async function launch(chromium, { headless = true, args = [], slowMo, run
         page.goto = (url, o) => goto(new URL(url, baseURL).href, o);
       }
       for (const o of saved?.origins ?? []) await page.addInitScript(({ origin, localStorage: items }) => location.origin === origin && items.forEach(({ name, value }) => localStorage.getItem(name) === null && localStorage.setItem(name, value)), o);
-      for (const b of bindings) await page.exposeFunction(...b);
+      for (const [name, rest] of perPage) await page[name](...rest);
       for (const s of scripts) await page.addInitScript(...s);
       for (const [event, fn] of listeners) page.on(event, fn);
-      if (pages.size === 1) await setCookies(cdp, cookies);
+      if (pages.size === 1) {
+        if (seeded && fresh) await cdp.send('Network.clearBrowserCookies');
+        await setCookies(cdp, fresh ? cookies : added);
+        seeded = true;
+        added = [];
+      }
       return page;
     }
 
@@ -304,14 +409,12 @@ export async function launch(chromium, { headless = true, args = [], slowMo, run
       },
       newCDPSession: (page) => root.newCDPSession(page),
       async addCookies(list) {
-        const all = list.map((c) => (c.url || !baseURL || c.domain ? c : { ...c, url: baseURL }));
-        cookies.push(...all);
-        if (some()) await setCookies(some(), all);
+        await putCookies(list.map((c) => placedCookie(c.url || !baseURL || c.domain ? c : { ...c, url: baseURL })));
       },
       cookies: readCookies,
-      async clearCookies() {
-        cookies.length = 0;
-        await some()?.send('Network.clearBrowserCookies');
+      async clearCookies(filter = {}) {
+        const fits = (want, value) => want === undefined || (want instanceof RegExp ? want.test(value) : want === value);
+        await dropCookies((await readCookies()).filter((c) => fits(filter.name, c.name) && fits(filter.domain, c.domain) && fits(filter.path, c.path)));
       },
       async storageState({ path } = {}) {
         const origins = [];
@@ -337,24 +440,29 @@ export async function launch(chromium, { headless = true, args = [], slowMo, run
         headers = value;
         for (const page of pages) await page.setExtraHTTPHeaders(value);
       },
-      async exposeFunction(...b) {
-        bindings.push(b);
-        for (const page of pages) await page.exposeFunction(...b);
-      },
+      ...Object.fromEntries(
+        ['exposeFunction', 'exposeBinding', 'routeFromHAR', 'routeWebSocket'].map((name) => [
+          name,
+          async (...rest) => {
+            perPage.push([name, rest]);
+            for (const page of pages) await page[name](...rest);
+          }
+        ])
+      ),
       async addInitScript(...s) {
         scripts.push(s);
         for (const page of pages) await page.addInitScript(...s);
       },
       async route(match, handler, o) {
-        const own = ownRoute(handler);
+        const own = ownRoute(handler, o?.times);
         routes.push({ match, handler, own });
-        await root.route(full(match), own, o);
+        await root.route(full(match), own);
       },
       unroute: (match, handler) => dropRoutes((r) => String(r.match) === String(match) && (!handler || r.handler === handler)),
       unrouteAll: () => dropRoutes(() => true),
       on(event, fn) {
         if (OWN_EVENTS.includes(event)) own.on(event, fn);
-        else if (NETWORK.includes(event)) {
+        else if (FROM_ROOT.includes(event)) {
           const heard = hears(fn);
           network.push([event, fn, heard]);
           root.on(event, heard);
@@ -383,17 +491,23 @@ export async function launch(chromium, { headless = true, args = [], slowMo, run
       waitForEvent(event, o = {}) {
         const { predicate = typeof o === 'function' ? o : () => true, timeout: ms = timeout ?? 30_000 } = o;
         return new Promise((resolve, reject) => {
-          const timer = ms > 0 && setTimeout(() => {
-            context.off(event, check);
-            reject(new Error(`Timeout ${ms}ms exceeded while waiting for event "${event}"`));
-          }, ms);
-          const check = async (value) => {
-            if (!(await predicate(value))) return;
+          const end = (finish, value) => {
             clearTimeout(timer);
             context.off(event, check);
-            resolve(value);
+            own.off('close', gone);
+            finish(value);
+          };
+          const timer = ms > 0 && setTimeout(() => end(reject, new Error(`Timeout ${ms}ms exceeded while waiting for event "${event}"`)), ms);
+          const gone = () => end(reject, new Error('Target page, context or browser has been closed'));
+          const check = async (value) => {
+            try {
+              if (await predicate(value)) end(resolve, value);
+            } catch (e) {
+              end(reject, e);
+            }
           };
           context.on(event, check);
+          if (event !== 'close') own.on('close', gone);
         });
       },
       setDefaultTimeout(ms) {
@@ -412,11 +526,25 @@ export async function launch(chromium, { headless = true, args = [], slowMo, run
         chromium._contexts?.delete(context);
         for (const [event, , heard] of network.splice(0)) root.off(event, heard);
         await dropRoutes(() => true).catch(() => {});
+        for (const jar of jars.splice(0)) await jar.dispose().catch(() => {});
+        shut = true;
         if (!contexts.size) await resetClock();
         own.emit('close', context);
       }
     };
-    const context = over(api, root);
+    api.addListener = api.on;
+    api.removeListener = api.off;
+    api.isClosed = () => shut;
+    api[Symbol.asyncDispose] = api.close;
+    const context = new Proxy(api, {
+      get: (target, key) => {
+        if (Object.hasOwn(target, key)) return target[key];
+        const value = root[key];
+        if (typeof value !== 'function') return value;
+        if (typeof key === 'string' && !key.startsWith('_') && !PASSED.includes(key)) throw new Error(`Pair Browser does not support context.${key}`);
+        return value.bind(root);
+      }
+    });
     if (permissions?.length) await setPermissions(permissions);
     contexts.add(context);
     chromium._contexts?.add(context);

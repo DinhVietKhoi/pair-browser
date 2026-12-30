@@ -80,6 +80,56 @@ test('requests of a service worker, and a download', async ({ page, context }) =
   expect(file.suggestedFilename()).toBe('list.csv');
   expect((await import('node:fs')).readFileSync(await file.path(), 'utf8')).toBe('a,b');
 });
+test('requests share the cookies of their own context only', async ({ browser, baseURL }) => {
+  const one = await browser.newContext({ baseURL });
+  const page = await one.newPage();
+  expect((await page.request.post('/login')).ok()).toBe(true);
+  expect((await one.cookies()).map((c) => c.name)).toEqual(['sid']);
+  await page.goto('/who');
+  await expect(page.locator('body')).toHaveText('sid=1');
+  const two = await browser.newContext({ baseURL });
+  expect(await (await two.request.get('/who')).text()).toBe('nobody');
+  await one.addCookies([{ name: 'other', value: '2', url: baseURL }]);
+  await one.clearCookies({ name: 'other' });
+  expect((await one.cookies()).map((c) => c.name)).toEqual(['sid']);
+  await page.close();
+  await one.clearCookies();
+  const again = await one.newPage();
+  await again.goto('/who');
+  await expect(again.locator('body')).toHaveText('nobody');
+  await one.close();
+  await two.close();
+});
+test('nothing of a closed context stays', async ({ browser, baseURL }) => {
+  for (const value of ['first', 'second']) {
+    const context = await browser.newContext({ baseURL });
+    await context.exposeBinding('who', () => value);
+    if (value === 'first') await context.routeWebSocket('**/live', (ws) => ws.send('faked'));
+    const page = await context.newPage();
+    await page.goto('/');
+    expect(await page.evaluate(() => window.who())).toBe(value);
+    const heard = await page.evaluate(() => new Promise((r) => { const ws = new WebSocket(location.origin.replace('http', 'ws') + '/live'); ws.onmessage = (m) => r(m.data); ws.onerror = () => r('real'); }));
+    expect(heard).toBe(value === 'first' ? 'faked' : 'real');
+    const never = context.waitForEvent('page').catch((e) => e.message);
+    await context.close();
+    expect(await never).toContain('closed');
+    expect(() => context.setHTTPCredentials(null)).toThrow(/does not support/);
+  }
+});
+test('a route used once belongs to one context', async ({ browser, baseURL }) => {
+  const [one, two] = [await browser.newContext({ baseURL }), await browser.newContext({ baseURL })];
+  const [a, b] = [await one.newPage(), await two.newPage()];
+  await a.goto('/');
+  await b.goto('/');
+  await one.route('**/api/three', (r) => r.fulfill({ json: { name: 'Once' } }), { times: 1 });
+  const ask = (p) => p.evaluate(() => fetch('/api/three').then((r) => r.json()).then((x) => x.name));
+  expect([await ask(b), await ask(a), await ask(a)]).toEqual(['Real', 'Once', 'Real']);
+  const wrong = one.waitForEvent('weberror');
+  await a.evaluate(() => void setTimeout(() => { throw new Error('broken'); }));
+  expect((await wrong).error().message).toContain('broken');
+  await one.close();
+  await two.close();
+});
 test('fails on purpose', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading')).toHaveText('Bye', { timeout: 300 });
@@ -94,6 +144,8 @@ test('stops at its own time limit', async ({ page }) => {
 before(async () => {
   web = createServer((q, r) => {
     if (q.url.startsWith('/api/')) return r.writeHead(200, { 'content-type': 'application/json' }).end('{"name":"Real"}');
+    if (q.url === '/login') return r.writeHead(200, { 'set-cookie': 'sid=1; Path=/' }).end();
+    if (q.url === '/who') return r.end(q.headers.cookie ?? 'nobody');
     if (q.url === '/sw.js') return r.writeHead(200, { 'content-type': 'text/javascript' }).end("oninstall = () => skipWaiting(); onactivate = (e) => e.waitUntil(clients.claim()); onfetch = (e) => e.respondWith(fetch(e.request));");
     r.writeHead(200, { 'content-type': 'text/html' }).end(`<title>Home</title><h1>Hello</h1><p id="one"></p><p id="two"></p><script>for (const n of ['one', 'two']) fetch('/api/' + n).then((r) => r.json()).then((d) => (document.getElementById(n).textContent = d.name), () => (document.getElementById(n).textContent = 'failed'));</script>`);
   });
@@ -133,7 +185,7 @@ test('playwright test of another project runs in Pair without changes to it', as
   JSON.parse(readFileSync(out, 'utf8')).suites.forEach(walk);
   const broken = ['fails on purpose', 'stops at its own time limit'];
   for (const [title, r] of Object.entries(got)) if (!broken.includes(title)) assert.equal(r.status, 'passed', `${title}: ${r.error?.message}`);
-  assert.equal(Object.keys(got).length, 9);
+  assert.equal(Object.keys(got).length, 12);
   assert.ok(new Set(Object.values(got).map((r) => r.workerIndex)).size >= 3);
   assert.equal(got[broken[0]].status, 'failed');
   assert.match(got[broken[0]].error.message, /Bye/);

@@ -20,7 +20,8 @@ function usePair(chromium) {
   if (!chromium || chromium.pair) return;
   Object.defineProperty(chromium, 'pair', { value: true });
   chromium.launch = (options = {}) => {
-    const { headless = true, args, slowMo } = { ...chromium._playwright?._defaultLaunchOptions, ...options };
+    const { headless = true, args, slowMo, proxy } = { ...chromium._playwright?._defaultLaunchOptions, ...options };
+    if (proxy) throw new Error('Pair Browser does not support this launch option: proxy');
     return launch(chromium, { headless, args, slowMo, runner: true });
   };
 }
