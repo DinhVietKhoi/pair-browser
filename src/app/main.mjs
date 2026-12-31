@@ -1,12 +1,12 @@
 import '../ui/lang.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { app, BaseWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, screen, session, shell } from 'electron';
-import { appendFileSync, copyFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { app, BaseWindow, WebContentsView, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, screen, session, shell } from 'electron';
+import { appendFileSync, copyFileSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync, writeSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createEndpoint, HOME, LAUNCH } from '../shared-paths.mjs';
+import { createEndpoint, DEV, HOME, LAUNCH } from '../shared-paths.mjs';
 import { createAdblock } from './adblock.mjs';
 import { startBridge } from './bridge.mjs';
 import { placeOf, runCheck, STATES } from './check.mjs';
@@ -30,13 +30,19 @@ import { dropStorage, readStorage, writeStorage } from './storage.mjs';
 import { pathOf, Tab } from './tab.mjs';
 import { totp } from './totp.mjs';
 import { writeReport } from './report.mjs';
+import { fitBounds, placeAt, targetAt } from './tear.mjs';
+import { iconAt, LIMIT as TRANSLATE_LIMIT, page as translatePage, translate, withoutText, worthTranslating } from './translate.mjs';
 
-if (!app.requestSingleInstanceLock()) app.exit(0);
+if (!app.requestSingleInstanceLock()) {
+  if (process.defaultApp) writeSync(1, 'Pair Browser is already running, showing its window\n');
+  app.exit(0);
+}
 if (process.platform === 'win32') app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 
 if (ISOLATED && process.env.PAIR_HIDDEN === '1') app.disableHardwareAcceleration();
 
 const MAC = process.platform === 'darwin';
+const TITLE = DEV ? 'Pair Browser (dev)' : 'Pair Browser';
 const QUIET = MAC && ['1', 'away'].includes(process.env.PAIR_HIDDEN);
 const silence = (win) => {
   win.setOpacity(0);
@@ -58,6 +64,7 @@ if (QUIET) {
 }
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const UI = fileURLToPath(new URL('../ui/', import.meta.url));
+const WAYLAND = process.platform === 'linux' && (!!process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland') && app.commandLine.getSwitchValue('ozone-platform') !== 'x11';
 const { isBlocked, agentMayOpen, redact } = createPolicy(config);
 const MAX_AGENT_TABS = config.maxAgentTabs;
 const USER = 'persist:user';
@@ -72,22 +79,34 @@ function keepPicks() {
 function addPick(tab, data) {
   const p = { id: ++pickSeq, tab: tab?.id, note: '', state: 'draft', at: Date.now(), ...(tab?.private && { unsaved: true }), ...data };
   picks.push(p);
+  if (p.state === 'draft' && !settings.get().side) settings.set({ ...settings.get(), side: true });
   return p;
 }
 const forAgent = (p) => clipboard.writeText(live.size ? ASK : redact(pickText(p)));
 const prepared = new Set();
 const servers = new Map();
 let seq = 0;
-const newState = (partition = null) => ({ partition, win: null, chrome: null, active: null, person: partition, full: null, grid: null, gridBy: 'tabs', gridAll: [], gridAt: 0, single: false, cells: {}, area: { x: 0, y: 84, width: 1320, height: 916 }, shift: 0, floating: false, timer: null, thumbs: null, picturing: false });
-const main = newState();
-const everyWindow = () => [main];
+let windowSeq = 0;
+let usedSeq = 0;
+const newState = (id = `w${++windowSeq}`) => ({ id, used: ++usedSeq, gone: false, closing: false, win: null, chrome: null, active: null, person: null, full: null, grid: null, gridBy: 'tabs', gridAll: [], gridAt: 0, single: false, cells: {}, area: { x: 0, y: 84, width: 1320, height: 916 }, shift: 0, floating: false, timer: null, thumbs: null, picturing: false });
+let main = newState();
+const windows = [main];
+const everyWindow = () => [...windows];
 const current = new AsyncLocalStorage();
-const here = () => current.getStore() ?? main;
+const here = () => {
+  const w = current.getStore();
+  return w && !w.gone ? w : main;
+};
 const within = (w, fn, ...args) => current.run(w, fn, ...args);
-const W = new Proxy(main, { get: (_t, k) => here()[k], set: (_t, k, v) => ((here()[k] = v), true) });
-const homeOf = () => main;
+const W = new Proxy({}, { get: (_t, k) => here()[k], set: (_t, k, v) => ((here()[k] = v), true) });
+const homeOf = (t) => (t.owner || isTest(t) || !t.home || t.home.gone ? main : t.home);
 const isHome = (t) => homeOf(t) === here();
 const atHome = (t, fn) => (...args) => within(homeOf(t), fn, ...args);
+const latestWindow = (list) => list.reduce((best, w) => (w.used > best.used ? w : best));
+const front = () => latestWindow(windows);
+const touch = (w) => (w.used = ++usedSeq);
+const userTabs = (w) => ordered().filter((t) => !t.owner && !isTest(t) && homeOf(t) === w);
+let restored = false;
 let quitting = false;
 const ads = createAdblock({ isExempt: agentMayOpen });
 const asleep = new Map();
@@ -177,7 +196,8 @@ function prepare(partition, own) {
   s.setPermissionCheckHandler((_wc, permission, origin) => (own && !test ? alreadyMayUse(origin, permission) : granted(permission)));
   s.setPermissionRequestHandler((wc, permission, done, details) => {
     if (!own || test) return done(granted(permission));
-    mayUse(W.win, wc?.getURL() ?? '', permission, details).then((ok) => {
+    const asking = [...tabs.values()].find((t) => t.wc === wc);
+    mayUse((asking ? homeOf(asking) : front()).win, wc?.getURL() ?? '', permission, details).then((ok) => {
       const tab = [...tabs.values()].find((t) => t.wc === wc);
       if (ok && permission === 'media' && tab) tab.busy = true;
       done(ok);
@@ -194,7 +214,8 @@ const hostOf = (url) => {
 };
 const notify = (text, path = null) => {
   if (path) saved = path;
-  (current.getStore() ?? main).chrome?.webContents.send('notice', { text, path: !!path });
+  const at = current.getStore();
+  (at && !at.gone ? at : front()).chrome?.webContents?.send('notice', { text, path: !!path });
 };
 const UNSAVED = `(() => {
   const changed = navigator.userActivation?.hasBeenActive !== false && [...document.querySelectorAll('input, textarea, select')].some((el) => el.type !== 'hidden' && (el.matches('[type=checkbox], [type=radio]') ? el.checked !== el.defaultChecked : el.matches('select') ? false : el.value !== el.defaultValue && el.type !== 'range'));
@@ -216,7 +237,7 @@ async function sleepIdle(limit = sleepAfter()) {
     if (page?.keep) t.busy = true;
     if (!page || mustStay(t)) continue;
     if (light() && !stills.has(t.id)) await snap(t);
-    asleep.set(t.id, { id: t.id, title: t.wc.getTitle(), url: t.wc.getURL(), partition: t.partition, label: t.label, isPrivate: t.private, temporary: t.temporary, pos: t.pos, keep: t.keep, pinned: t.pinned, icon: t.icon, seen: t.seen, kept: page.kept, entries: t.wc.navigationHistory.getAllEntries(), index: t.wc.navigationHistory.getActiveIndex() });
+    asleep.set(t.id, { id: t.id, home: t.home, title: t.wc.getTitle(), url: t.wc.getURL(), partition: t.partition, label: t.label, isPrivate: t.private, temporary: t.temporary, pos: t.pos, keep: t.keep, pinned: t.pinned, icon: t.icon, seen: t.seen, kept: page.kept, entries: t.wc.navigationHistory.getAllEntries(), index: t.wc.navigationHistory.getActiveIndex() });
     closeTab(t.id, true);
   }
 }
@@ -238,8 +259,8 @@ function wake(id, background = false) {
   if (!s) return;
   if (!isHome(s)) return within(homeOf(s), wake, id, background);
   asleep.delete(id);
-  const tab = newTab({ id, partition: s.partition, label: s.label, isPrivate: s.isPrivate, temporary: s.temporary, background, restore: (wc) => wc.navigationHistory.restore({ entries: s.entries ?? [{ url: s.url, title: s.title }], index: s.index ?? 0 }) });
-  Object.assign(tab, { pos: s.pos, keep: s.keep, pinned: s.pinned, icon: s.icon, waking: { kept: s.kept } });
+  const tab = newTab({ id, home: s.home, partition: s.partition, label: s.label, isPrivate: s.isPrivate, temporary: s.temporary, background, restore: (wc) => wc.navigationHistory.restore({ entries: s.entries ?? [{ url: s.url, title: s.title }], index: s.index ?? 0 }) });
+  Object.assign(tab, { from: s.url, pos: s.pos, keep: s.keep, pinned: s.pinned, icon: s.icon, waking: { kept: s.kept } });
   arrange();
 }
 
@@ -247,8 +268,8 @@ const place = (t) => (t.pos ?? +t.id.slice(1)) - (t.pinned ? 1e6 : 0);
 const ordered = () => [...tabs.values(), ...asleep.values()].sort((a, b) => place(a) - place(b));
 
 function moveTab(id, beforeId) {
-  const list = ordered().filter((t) => t.id !== id);
   const moved = tabs.get(id) ?? asleep.get(id);
+  const list = ordered().filter((t) => t.id !== id && moved && homeOf(t) === homeOf(moved));
   const at = beforeId ? list.findIndex((t) => t.id === beforeId) : list.length;
   if (!moved || at < 0) return;
   const pins = list.filter((t) => t.pinned).length;
@@ -280,9 +301,18 @@ async function loadIcon(tab, urls) {
   push();
 }
 
+const addressNow = (t) => t.url ?? (t.wc.getURL() || t.from || '');
+const placement = (w) => (w.win && !w.win.isDestroyed() ? { bounds: w.win.getNormalBounds(), maximized: w.win.isMaximized() } : {});
+
 function saveSession() {
-  const list = ordered().filter((t) => !t.owner && !t.temporary && !t.wc?.isDestroyed() && (t.url ?? t.wc.getURL()).startsWith('http'));
-  lastSession.set({ tabs: list.map((t) => ({ title: withoutSecrets(t.title ?? t.wc.getTitle()), url: withoutSecrets(t.url ?? t.wc.getURL()), partition: t.partition, label: t.label, isPrivate: t.isPrivate ?? t.private, pinned: !!t.pinned, ...(t.keep && { keep: true }) })), active: list.findIndex((t) => t.id === main.active) });
+  if (quitting) return;
+  const list = ordered().filter((t) => !t.owner && !t.temporary && !t.wc?.isDestroyed() && addressNow(t).startsWith('http'));
+  const at = (w) => list.findIndex((t) => t.id === w.active);
+  lastSession.set({
+    tabs: list.map((t) => ({ title: withoutText(withoutSecrets(t.title ?? t.wc.getTitle())), url: withoutText(withoutSecrets(addressNow(t))), partition: t.partition, label: t.label, isPrivate: t.isPrivate ?? t.private, pinned: !!t.pinned, ...(t.keep && { keep: true }), window: homeOf(t).id })),
+    active: at(main),
+    windows: windows.filter((w) => list.some((t) => homeOf(t) === w)).sort((a, b) => a.used - b.used).map((w) => ({ id: w.id, main: w === main, active: at(w), ...placement(w) }))
+  });
 }
 
 function startTab() {
@@ -290,20 +320,38 @@ function startTab() {
   return newTab({ partition, label, isPrivate });
 }
 
+const onScreen = (bounds) => fitBounds(bounds, screen.getAllDisplays().map((d) => d.workArea));
+
 function restoreSession() {
-  const { tabs: list, active: at } = lastSession.get();
-  for (const t of list) {
-    const id = `t${++seq}`;
-    asleep.set(id, { ...t, id });
+  const { tabs: list, active: at, windows: records = [] } = lastSession.get();
+  const kept = ISOLATED ? [] : records.filter((r) => list.some((t) => t.window === r.id));
+  const first = kept.find((r) => r.main) ?? kept[0];
+  const homes = new Map();
+  if (first) {
+    main.id = first.id;
+    if (first.bounds) main.win.setBounds(onScreen(first.bounds));
+    if (first.maximized && onDesk()) main.win.maximize();
   }
-  const mine = [...asleep.values()][at];
-  const id = mine && isHome(mine) ? mine.id : [...asleep.values()].filter(isHome).at(-1)?.id;
-  if (id) wake(id);
-  else {
-    const { partition, label, isPrivate } = startProfile();
-    newTab({ partition, label, isPrivate });
+  for (const r of kept) homes.set(r.id, r === first ? main : openWindow(r));
+  for (const r of kept) touch(homes.get(r.id));
+  windowSeq = Math.max(windowSeq, ...kept.map((r) => +r.id.slice(1) || 0));
+  const entries = list.map(({ window, ...t }) => {
+    const id = `t${++seq}`;
+    const entry = { ...t, id, home: homes.get(window) ?? main };
+    asleep.set(id, entry);
+    return entry;
+  });
+  for (const w of everyWindow()) {
+    within(w, () => {
+      const mine = entries[kept.find((r) => homes.get(r.id) === w)?.active ?? at];
+      const id = mine && isHome(mine) ? mine.id : entries.filter(isHome).at(-1)?.id;
+      if (id) return wake(id);
+      const { partition, label, isPrivate } = startProfile();
+      newTab({ partition, label, isPrivate });
+    });
   }
   for (const t of [...asleep.values()]) if (keeps(t)) wake(t.id, true);
+  if (windows.length > 1) raise(front());
 }
 
 const TEST_PERMISSIONS = { 'clipboard-write': 'clipboard-sanitized-write', camera: 'media', microphone: 'media' };
@@ -339,16 +387,17 @@ const inView = (tab) => {
 };
 const isWatched = (tab) => !!tab.owner || isTest(tab);
 
-function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner = null, isPrivate = false, temporary = false, background = false, restore = null } = {}) {
-  const home = homeOf({ owner, temporary, partition });
-  if (home !== here()) {
-    const made = within(home, newTab, { id, partition, label, owner, isPrivate, temporary, background, restore });
-    if (!owner && !background && !restore) raise(home);
+function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner = null, isPrivate = false, temporary = false, background = false, restore = null, home = here() } = {}) {
+  const at = homeOf({ owner, partition, home });
+  if (at !== here()) {
+    const made = within(at, newTab, { id, partition, label, owner, isPrivate, temporary, background, restore, home: at });
+    if (!owner && !background && !restore) raise(at);
     return made;
   }
   if (!owner) isPrivate = profileOf(partition)?.isPrivate ?? isPrivate;
   prepare(partition, !owner);
   const tab = new Tab({ id, partition, label, owner, restore });
+  tab.home = at;
   tab.private = isPrivate || temporary;
   tab.temporary = temporary;
   tab.seen = Date.now();
@@ -357,13 +406,18 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
   tab.ready.then(atHome(tab, () => place1(tab))).catch((e) => tab.addError('app', e.message));
   tab.wc.once('destroyed', () => {
     if (tabs.get(tab.id) !== tab) return;
+    const home = homeOf(tab);
     tabs.delete(tab.id);
     tab.closed = true;
     tab.removeAllListeners();
+    if (quitting || tab.owner || !home.win || home.win.isDestroyed()) return;
+    emptied(home);
+    push();
   });
   tab.on('change', reveal);
   for (const e of ['change', 'issues', 'requests']) tab.on(e, push);
   tab.wc.on('did-start-navigation', (d) => {
+    if (d.isMainFrame) hideIcon(tab);
     if (!d.isMainFrame || d.isSameDocument) return;
     tab.floating = false;
     tab.failed = null;
@@ -388,7 +442,11 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
   }));
   if (!owner) everyday(tab);
   tab.wc.on('input-event', (_e, input) => {
-    if (['mouseDown', 'mouseUp', 'keyDown', 'rawKeyDown', 'gestureTap', 'touchEnd'].includes(input.type)) tab.gesture = Date.now();
+    if (['mouseDown', 'mouseWheel', 'keyDown', 'rawKeyDown', 'gestureScrollBegin', 'touchStart'].includes(input.type)) hideIcon(tab);
+    if (input.type === 'mouseUp') setTimeout(() => offerIcon(tab), 60);
+    if (!['mouseDown', 'mouseUp', 'keyDown', 'rawKeyDown', 'gestureTap', 'touchEnd'].includes(input.type)) return;
+    tab.gesture = Date.now();
+    if (!tab.owner) touch(homeOf(tab));
   });
   tab.wc.on('did-create-window', (child, { url }) => {
     const name = () => !child.isDestroyed() && child.setTitle(hostOf(child.webContents.getURL() || url));
@@ -396,7 +454,7 @@ function newTab({ id = `t${++seq}`, partition = USER, label = 'Default', owner =
     child.webContents.on('did-navigate', name);
     name();
     child.webContents.setWindowOpenHandler(({ url: next }) => {
-      if (/^https?:/.test(next)) newTab({ partition, label, isPrivate, temporary }).open(next).catch(() => {});
+      if (/^https?:/.test(next)) newTab({ partition, label, isPrivate, temporary, home: homeOf(tab) }).open(next).catch(() => {});
       return { action: 'deny' };
     });
   });
@@ -477,6 +535,7 @@ function everyday(tab) {
     follow();
   });
   wc.on('did-navigate-in-page', (_e, url, main) => {
+    if (main) hideIcon(tab);
     if (main) setTimeout(() => vault.settle(wc.id), 1500);
     if (main && !temporary) visited(url);
     follow();
@@ -489,8 +548,14 @@ function everyday(tab) {
   });
   wc.on('context-menu', (_e, p) =>
     contextMenu(wc, p, {
-      openTab: (url) => newTab({ partition: tab.partition, label: tab.label, isPrivate: tab.private, temporary: tab.temporary, background: true }).open(url).catch(() => {}),
+      openTab: (url) => newTab({ partition: tab.partition, label: tab.label, isPrivate: tab.private, temporary: tab.temporary, background: true, home: homeOf(tab) }).open(url).catch(() => {}),
       inspect: () => wc.inspectElement(p.x, p.y),
+      translate: !ISOLATED && p.formControlType !== 'input-password' && (async () => {
+        const view = tab.view.getBounds();
+        const bare = (text) => text.replace(/\s/g, '');
+        const whole = (await probe(tab))?.text;
+        showTranslation(tab, whole && bare(whole).startsWith(bare(p.selectionText)) ? whole : p.selectionText, { x: view.x + p.x, y: view.y + p.y + 8, top: view.y + p.y - 8 });
+      }),
       onEdit: () => (tab.busy = true),
       search: { name: ENGINES[engine()][0], url: (text) => searchUrl(text, engine()) }
     })
@@ -514,11 +579,87 @@ const fillWindow = () => {
   W.full?.view.setBounds({ x: 0, y: 0, width, height });
 };
 
+const PROBE = `(() => {
+  const a = document.activeElement;
+  if (a && /^(IFRAME|FRAME)$/.test(a.tagName)) return null;
+  if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return { editable: true, text: a.type === 'password' ? '' : String(a.value).slice(a.selectionStart ?? 0, a.selectionEnd ?? 0) };
+  const s = getSelection();
+  if (!s.rangeCount || s.isCollapsed) return null;
+  const node = s.focusNode?.nodeType === 1 ? s.focusNode : s.focusNode?.parentElement;
+  const rects = [...s.getRangeAt(0).getClientRects()].filter((r) => r.width && r.height).map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
+  return { editable: !!(a?.isContentEditable || node?.isContentEditable), text: s.toString().slice(0, ${TRANSLATE_LIMIT * 2}), first: rects[0], last: rects.at(-1) };
+})()`;
+const ICON = 28;
+let icon = null;
+const probe = (tab) => tab.wc.executeJavaScriptInIsolatedWorld(1007, [{ code: PROBE }]).catch(() => null);
+const onShow = (tab) => tabs.get(tab.id) === tab && !homeOf(tab).floating && (homeOf(tab).active === tab.id || !!homeOf(tab).grid?.includes(tab.id));
+const offersIcon = (tab) => !ISOLATED && !tab.owner && !isTest(tab) && !tab.picking && !tab.viewport && !drag && settings.get().selectionIcon !== false && onShow(tab);
+const inWindow = (tab, rect) => {
+  const zoom = tab.wc.getZoomFactor() * tab.scale;
+  return Object.fromEntries(Object.entries(rect).map(([key, value]) => [key, value * zoom]));
+};
+
+function hideIcon(tab) {
+  if (tab) tab.selectionTurn = (tab.selectionTurn ?? 0) + 1;
+  if (!icon || (tab && icon.tab !== tab)) return;
+  const { view, w, timer } = icon;
+  icon = null;
+  clearInterval(timer);
+  if (!w.gone) w.win.contentView.removeChildView(view);
+  view.webContents.close();
+}
+
+async function offerIcon(tab) {
+  const turn = (tab.selectionTurn = (tab.selectionTurn ?? 0) + 1);
+  if (!offersIcon(tab)) return;
+  const found = await probe(tab);
+  if (turn !== tab.selectionTurn || !offersIcon(tab) || !found?.first || found.editable || !worthTranslating(found.text)) return;
+  const at = iconAt({ first: inWindow(tab, found.first), last: inWindow(tab, found.last) }, tab.view.getBounds(), ICON);
+  if (!at) return;
+  hideIcon();
+  const w = homeOf(tab);
+  const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true } });
+  view.setBackgroundColor('#00000000');
+  view.setBounds(at);
+  w.win.contentView.addChildView(view);
+  const seen = JSON.stringify(found);
+  const timer = setInterval(async () => {
+    const now = await probe(tab);
+    if (icon?.view === view && (JSON.stringify(now) !== seen || !offersIcon(tab))) hideIcon(tab);
+  }, 300);
+  icon = { view, w, tab, timer };
+  view.webContents.on('input-event', (_e, input) => {
+    if (input.type === 'mouseUp') setImmediate(() => showTranslation(tab, found.text, { x: at.x, y: at.y + at.height + 4, top: at.y }));
+  });
+  view.webContents.loadFile(join(UI, 'selection.html')).then(() => view.webContents.executeJavaScript(`for (const name of ['aria-label', 'title']) document.querySelector('button').setAttribute(name, ${JSON.stringify(L('Translate'))})`)).catch(() => {});
+}
+
+function showTranslation(tab, text, at) {
+  hideIcon();
+  const w = homeOf(tab);
+  if (w.gone || !text.trim()) return;
+  focusOn(w.chrome.webContents);
+  w.chrome.webContents.send('translate', { text: text.trim(), ...at });
+}
+
+async function translateSelection() {
+  const tab = tabs.get(W.active);
+  if (ISOLATED || !tab || blank(tab)) return;
+  const found = await probe(tab);
+  if (!found?.text.trim()) return;
+  const view = tab.view.getBounds();
+  const last = found.last && inWindow(tab, found.last);
+  const first = found.first && inWindow(tab, found.first);
+  showTranslation(tab, found.text, last ? { x: Math.round(view.x + last.left), y: Math.round(view.y + last.bottom + 8), top: Math.round(view.y + first.top) } : { x: view.x + 20, y: view.y + 20, top: view.y + 20 });
+}
+
 function activate(id) {
   const wanted = anyTab(id);
   if (wanted && !isHome(wanted)) {
-    within(homeOf(wanted), activate, id);
-    return raise(homeOf(wanted));
+    const w = homeOf(wanted);
+    touch(w);
+    within(w, activate, id);
+    return raise(w);
   }
   if (asleep.has(id)) return wake(id);
   if (W.single && !W.grid.includes(id)) setGrid(null);
@@ -531,6 +672,7 @@ function activate(id) {
   W.active = id;
   if (!tab.owner) W.person = groupOf(tab);
   if (W.grid && !W.grid.includes(id)) swapIn(tab);
+  hideIcon();
   if (!W.grid) W.win.contentView.addChildView(tab.view);
   if (W.floating) W.win.contentView.addChildView(W.chrome);
   arrange();
@@ -565,7 +707,7 @@ function swapIn(tab) {
 }
 
 function profileGrid() {
-  const list = ordered().filter((t) => !t.owner && !t.temporary);
+  const list = ordered().filter((t) => !t.owner && !t.temporary && isHome(t));
   const rows = allProfiles().map((p) => ({ p, mine: list.filter((t) => t.partition === p.partition) }));
   const few = rows.filter((r) => r.mine.length).length < 2;
   const ids = rows.filter((r) => r.mine.length || few).map(({ p, mine }) => {
@@ -604,7 +746,8 @@ function setGrid(ids, by = W.gridBy, single = false) {
   if (was && !W.grid) for (const t of [...tabs.values()]) if (t.filler && blank(t) && isHome(t) && t.id !== W.active) closeTab(t.id, true);
   arrange();
   clearInterval(W.thumbs);
-  if (W.grid) W.thumbs = setInterval(sendThumbs, ISOLATED ? 500 : 1200);
+  const w = here();
+  if (W.grid) W.thumbs = setInterval(() => within(w, sendThumbs), ISOLATED ? 500 : 1200);
   push();
 }
 async function picture(t) {
@@ -667,17 +810,18 @@ function closeTab(id, sleeping = false) {
     asleep.delete(id);
     stills.delete(id);
     if (w.gridAll.includes(id)) within(w, () => setGrid(W.gridAll));
+    emptied(w);
     saveSession();
     return push();
   }
   const tab = tabs.get(id);
   if (!tab) return;
   if (!isHome(tab)) return within(homeOf(tab), closeTab, id, sleeping);
-  if (!sleeping && !tab.owner && !tab.temporary && !blank(tab)) closed.push({ url: tab.wc.getURL(), partition: tab.partition, label: tab.label });
+  if (!sleeping && !tab.owner && !tab.temporary && !blank(tab)) closed.push({ url: tab.wc.getURL(), partition: tab.partition, label: tab.label, window: homeOf(tab).id });
   if (W.full === tab) W.full = null;
   if (offer?.tab === id) offer = null;
   if (W.grid?.includes(id)) {
-    const next = W.gridBy === 'profiles' && !sleeping ? latest(ordered().filter((t) => t.id !== id && samePerson(t, tab))) : null;
+    const next = W.gridBy === 'profiles' && !sleeping ? latest(ordered().filter((t) => t.id !== id && isHome(t) && samePerson(t, tab))) : null;
     if (next) {
       W.cells[next.id] = W.cells[id];
       if (W.active === id) W.active = next.id;
@@ -685,19 +829,281 @@ function closeTab(id, sleeping = false) {
     if (!sleeping) setGrid(W.gridAll.flatMap((x) => (x === id ? (next ? [next.id] : []) : [x])));
   }
   if (!sleeping) stills.delete(id);
-  tabs.delete(id);
-  servers.delete(id);
-  W.win.contentView.removeChildView(tab.view);
-  tab.close();
+  discard(tab);
   if (W.active === id) {
     W.active = null;
-    const others = [...tabs.values()].filter((t) => isHome(t));
-    const next = (tab.owner ? null : latest(ordered().filter((t) => isHome(t) && !t.owner && groupOf(t) === groupOf(tab)))) ?? others.filter((t) => !t.owner).at(-1) ?? [...asleep.values()].filter((t) => isHome(t)).at(-1) ?? others.at(-1);
+    const next = nextAfter(tab);
     if (next) activate(next.id);
   }
-  if (!sleeping && !tab.owner) saveSession();
+  if (!sleeping && !tab.owner) {
+    emptied(here());
+    saveSession();
+  }
   push();
 }
+
+function discard(tab) {
+  const { win } = homeOf(tab);
+  tabs.delete(tab.id);
+  servers.delete(tab.id);
+  win.contentView.removeChildView(tab.view);
+  tab.close();
+}
+
+function nextAfter(gone) {
+  const others = [...tabs.values()].filter((t) => t !== gone && isHome(t));
+  return (gone.owner ? null : latest(ordered().filter((t) => t !== gone && isHome(t) && !t.owner && groupOf(t) === groupOf(gone)))) ?? others.filter((t) => !t.owner).at(-1) ?? [...asleep.values()].filter((t) => t !== gone && isHome(t)).at(-1) ?? others.at(-1);
+}
+
+const emptied = (w) => {
+  if (!ISOLATED && !quitting && !w.gone && windows.length > 1 && !userTabs(w).length) removeWindow(w);
+};
+
+const onDesk = () => !(MAC && ['1', 'away'].includes(process.env.PAIR_HIDDEN));
+
+function openWindow({ id, bounds, maximized } = {}) {
+  const w = newState(id);
+  windows.push(w);
+  within(w, () => openShell(TITLE, true, bounds && onScreen(bounds)));
+  if (maximized && onDesk()) w.win.maximize();
+  return w;
+}
+
+function handOver(next) {
+  const old = main;
+  main = next;
+  for (const t of tabs.values()) {
+    if (!t.owner && !isTest(t)) continue;
+    old.win.contentView.removeChildView(t.view);
+    next.win.contentView.addChildView(t.view, 0);
+    t.home = next;
+  }
+  arrange();
+}
+
+function removeWindow(w) {
+  if (drag?.from === w) endDrag();
+  if (w === main) handOver(latestWindow(windows.filter((x) => x !== w)));
+  w.gone = true;
+  windows.splice(windows.indexOf(w), 1);
+  clearTimeout(w.timer);
+  clearInterval(w.thumbs);
+  w.win.destroy();
+}
+
+function leaveFullScreen() {
+  const tab = W.full;
+  W.full = null;
+  if (!tab.wasFull) W.win.setFullScreen(false);
+  tab.wasFull = true;
+  tab.wc.executeJavaScript('document.exitFullscreen?.()').catch(() => {});
+}
+
+const movable = (t) => !!t && !ISOLATED && !t.owner && !isTest(t);
+const toEnd = (t) => {
+  if (!t.pinned) t.pos = Math.max(0, ...ordered().filter((x) => !x.pinned).map(place)) + 1;
+};
+
+const groupTabs = (w, id) => {
+  const p = allProfiles().find((x) => x.id === id);
+  return p ? userTabs(w).filter((t) => !t.temporary && t.partition === p.partition) : [];
+};
+
+function moveToWindow(ids, target, before) {
+  const list = ids.map(anyTab).filter(movable);
+  if (!list.length) return;
+  const from = homeOf(list[0]);
+  if (from === target) return list.length > 1 || before === undefined ? undefined : moveTab(list[0].id, before);
+  let shown;
+  within(from, () => {
+    const wasFront = list.some((t) => t.id === W.active);
+    shown = wasFront ? W.active : (latest(list.filter((t) => tabs.has(t.id))) ?? latest(list)).id;
+    if (wasFront) W.active = null;
+    if (list.includes(W.full)) leaveFullScreen();
+    for (const t of list) t.filler = false;
+    if (list.some((t) => W.gridAll.includes(t.id))) setGrid(W.gridAll.filter((x) => !list.some((t) => t.id === x)));
+    for (const t of list) {
+      t.home = target;
+      if (!tabs.has(t.id)) continue;
+      from.win.contentView.removeChildView(t.view);
+      target.win.contentView.addChildView(t.view, 1);
+    }
+    if (!wasFront || W.active) return;
+    const next = nextAfter(list[0]);
+    if (next) activate(next.id);
+  });
+  touch(target);
+  within(target, () => {
+    if (W.grid) setGrid(null);
+    if (before) moveTab(list[0].id, before);
+    else list.forEach(toEnd);
+    activate(shown);
+    const live = tabs.get(shown);
+    if (live) focusOn(live.wc);
+  });
+  emptied(from);
+  raise(target);
+  saveSession();
+  push();
+}
+
+function detach(ids, bounds) {
+  const list = ids.map(anyTab).filter(movable);
+  if (!list.length || userTabs(homeOf(list[0])).length <= list.length) return;
+  const { x, y, width, height } = homeOf(list[0]).win.getNormalBounds();
+  moveToWindow(ids, openWindow({ bounds: bounds ?? { x: x + 30, y: y + 30, width, height } }));
+}
+
+const recordOf = (t) => {
+  if (!tabs.has(t.id)) return { ...t, id: undefined, home: undefined };
+  return { title: t.wc.getTitle(), url: t.wc.getURL(), partition: t.partition, label: t.label, isPrivate: t.private, temporary: false, pos: t.pos, keep: t.keep, pinned: t.pinned, icon: t.icon, seen: t.seen, entries: t.wc.navigationHistory.getAllEntries(), index: t.wc.navigationHistory.getActiveIndex() };
+};
+
+async function mayCloseWindow(w) {
+  if (process.env.PAIR_HIDDEN === '1') return true;
+  const pages = await Promise.all(userTabs(w).filter((t) => tabs.has(t.id) && !blank(t)).map((t) => Promise.race([t.wc.executeJavaScript(UNSAVED).catch(() => null), new Promise((r) => setTimeout(r, 2000, null))])));
+  if (quitting || w.gone || !pages.some((p) => p?.keep)) return true;
+  const { response } = await dialog.showMessageBox(w.win, { type: 'question', message: L('Close this window?'), detail: L('Changes you made on a page in this window may not be saved.'), buttons: [L('Close'), L('Stay')], defaultId: 0, cancelId: 1 });
+  return response === 0;
+}
+
+async function closeWindow(w) {
+  if (w.closing) return;
+  w.closing = true;
+  try {
+    if (!(await mayCloseWindow(w)) || quitting || w.gone) return;
+    if (windows.length === 1) return app.quit();
+    const list = userTabs(w);
+    const saved = list.filter((t) => !t.temporary && (t.url ?? (blank(t) ? '' : t.wc.getURL())));
+    if (saved.length) closed.push({ window: w.id, tabs: saved.map(recordOf), active: Math.max(0, saved.findIndex((t) => t.id === w.active)), ...placement(w) });
+    for (const t of list) {
+      stills.delete(t.id);
+      if (offer?.tab === t.id) offer = null;
+      if (!asleep.delete(t.id)) discard(tabs.get(t.id));
+    }
+    removeWindow(w);
+    saveSession();
+    push();
+  } finally {
+    w.closing = false;
+  }
+}
+
+function reopenWindow(last) {
+  const w = openWindow({ id: windows.some((x) => x.id === last.window) ? undefined : last.window, bounds: last.bounds, maximized: last.maximized });
+  const ids = last.tabs.map((t) => {
+    const id = `t${++seq}`;
+    asleep.set(id, { ...t, id, home: w });
+    return id;
+  });
+  within(w, () => activate(ids[last.active] ?? ids[0]));
+  for (const id of ids) if (asleep.has(id) && keeps(asleep.get(id))) wake(id, true);
+  raise(w);
+  saveSession();
+  push();
+}
+
+const titleOf = (w) => {
+  const t = anyTab(w.active);
+  return (t?.title ?? t?.wc.getTitle()) || L('New tab');
+};
+
+let drag = null;
+let ghost = null;
+
+function showGhost(title) {
+  const win = new BaseWindow({ width: 220, height: 34, frame: false, hasShadow: false, show: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, resizable: false });
+  if (QUIET) silence(win);
+  win.setIgnoreMouseEvents(true);
+  const view = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true } });
+  win.contentView.addChildView(view);
+  view.setBounds({ x: 0, y: 0, width: 220, height: 34 });
+  view.webContents.loadFile(join(UI, 'ghost.html')).then(() => view.webContents.executeJavaScript(`document.querySelector('span').textContent = ${JSON.stringify(title)}`)).catch(() => {});
+  ghost = { win, view };
+}
+
+function followGhost(point) {
+  ghost.win.setPosition(point.x + 14, point.y + 14);
+  if (onDesk() && !ghost.win.isVisible()) ghost.win.showInactive();
+}
+
+function hideGhost() {
+  if (!ghost) return;
+  ghost.view.webContents.close();
+  ghost.win.destroy();
+  ghost = null;
+}
+
+const dropTarget = (point) => {
+  const found = targetAt(point, windows.filter((w) => !(drag.alone && w === drag.from)).map((w) => ({ window: w, used: w.used, minimized: w.win.isMinimized(), bounds: w.win.getBounds(), content: w.win.getContentBounds() })))?.window;
+  return found === drag.from ? null : (found ?? null);
+};
+
+const markAt = (w, point) => {
+  const t = anyTab(drag.ids[0]);
+  const group = drag.group ?? (!t || t.temporary ? 'temporary' : (allProfiles().find((p) => p.partition === t.partition)?.id ?? null));
+  const x = drag.group ? Number.MAX_SAFE_INTEGER : point.x - w.win.getContentBounds().x;
+  return w.chrome.webContents.executeJavaScript(`window.dropMark(${x}, ${JSON.stringify(group)})`).catch(() => null);
+};
+const unmark = (w) => w && !w.gone && w.chrome.webContents.executeJavaScript('window.dropMark(null)').catch(() => {});
+
+function endDrag() {
+  if (!drag) return;
+  unmark(drag.over);
+  hideGhost();
+  drag = null;
+}
+
+const dragging = {
+  start: ({ id, group }) => {
+    endDrag();
+    const from = group ? here() : anyTab(id) && homeOf(anyTab(id));
+    const list = from ? (group ? groupTabs(from, group) : [anyTab(id)]).filter(movable) : [];
+    if (!list.length || WAYLAND) return;
+    const point = screen.getCursorScreenPoint();
+    const at = from.win.getBounds();
+    drag = { ids: list.map((t) => t.id), group, from, alone: userTabs(from).length === list.length, at, maximized: from.win.isMaximized(), grab: { x: point.x - at.x, y: point.y - at.y }, over: null };
+    if (!drag.alone) showGhost(group ? (list.length === 1 ? L`${labelOf(list[0])}, 1 tab` : L`${labelOf(list[0])}, ${list.length} tabs`) : (list[0].title ?? list[0].wc.getTitle()) || L('New tab'));
+  },
+  move: () => {
+    if (!drag || drag.from.gone) return;
+    const point = screen.getCursorScreenPoint();
+    const { win } = drag.from;
+    if (ghost) followGhost(point);
+    else if (!win.isFullScreen()) {
+      if (win.isMaximized()) {
+        win.unmaximize();
+        drag.grab.x = Math.round(win.getBounds().width / 3);
+      }
+      win.setPosition(point.x - drag.grab.x, point.y - drag.grab.y);
+    }
+    const over = dropTarget(point);
+    if (over !== drag.over) unmark(drag.over);
+    drag.over = over;
+    if (over) markAt(over, point);
+  },
+  drop: async () => {
+    const d = drag;
+    if (!d || d.from.gone || !d.ids.some(anyTab)) return endDrag();
+    const point = screen.getCursorScreenPoint();
+    const target = dropTarget(point);
+    const before = target && (await markAt(target, point));
+    if (drag !== d) return;
+    d.over = target ?? d.over;
+    endDrag();
+    if (target) return moveToWindow(d.ids, target, before ?? null);
+    if (d.alone) return saveSession();
+    const size = d.from.win.getNormalBounds();
+    detach(d.ids, placeAt(point, { x: MAC ? 110 : 40, y: 22 }, size, screen.getAllDisplays().map((x) => x.workArea)));
+  },
+  cancel: () => {
+    if (drag?.alone && !drag.from.gone && !drag.from.win.isFullScreen()) {
+      drag.from.win.setBounds(drag.at);
+      if (drag.maximized) drag.from.win.maximize();
+    }
+    endDrag();
+  }
+};
 
 const openPanel = (name) => {
   focusOn(W.chrome.webContents);
@@ -710,7 +1116,9 @@ const focusAddress = (text = null) => {
 
 function reopen() {
   const last = closed.pop();
-  if (last) newTab(last).open(last.url).catch(() => {});
+  if (!last) return;
+  if (last.tabs) return reopenWindow(last);
+  newTab({ partition: last.partition, label: last.label, home: windows.find((w) => w.id === last.window) ?? here() }).open(last.url).catch(() => {});
 }
 
 const makeDefault = () => ['http', 'https'].forEach((p) => app.setAsDefaultProtocolClient(p));
@@ -799,7 +1207,7 @@ function pushHere() {
   W.timer = setTimeout(() => {
     W.timer = null;
     keepPicks();
-    if (!W.chrome || W.chrome.webContents.isDestroyed() || (process.env.PAIR_HIDDEN === '1' && testTabs.size)) return;
+    if (!W.chrome?.webContents || W.chrome.webContents.isDestroyed() || (process.env.PAIR_HIDDEN === '1' && testTabs.size)) return;
     const tab = tabs.get(W.active);
     W.chrome.webContents.send(
       'state',
@@ -832,7 +1240,12 @@ function pushHere() {
         starred: !!tab && isBookmarked(tab.wc.getURL()),
         bookmarks: listBookmarks().slice(-12),
         recent: recent(),
-        window: here().partition ? profileOf(here().partition)?.id : null,
+        self: W.id,
+        windows: ISOLATED ? [] : windows.filter((w) => w !== here()).map((w) => ({ id: w.id, title: titleOf(w) })),
+        alone: userTabs(here()).length === 1,
+        detachable: !ISOLATED && userTabs(here()).length > 1,
+        tearable: !ISOLATED && !WAYLAND,
+        movable: !ISOLATED,
         tabs: visible().map((t) => asleep.has(t.id) ? { id: t.id, title: t.title, url: t.url, label: labelOf(t), profile: t.temporary ? null : profileOf(t.partition)?.id, pinned: !!t.pinned, icon: t.icon, color: colorOf(t), keep: keeps(t), asleep: true } : ({
           id: t.id,
           title: t.wc.getTitle(),
@@ -870,7 +1283,10 @@ function pushHere() {
         progress,
         canLoadTests: !!config.progress && !readsFolders(),
         local,
-        profiles: allProfiles().map(({ id, label, color, isPrivate, fixed, partition }) => ({ id, label, color, isPrivate, fixed, start: id === startProfile().id, tabs: ordered().filter((t) => !t.owner && !t.temporary && t.partition === partition).length, account: accountOf(partition) })),
+        profiles: allProfiles().map(({ id, label, color, isPrivate, fixed, partition }) => {
+          const count = userTabs(here()).filter((t) => !t.temporary && t.partition === partition).length;
+          return { id, label, color, isPrivate, fixed, start: id === startProfile().id, tabs: count, alone: count > 0 && count === userTabs(here()).length, account: accountOf(partition) };
+        }),
         colors: COLORS,
         profile: tab && !tab.owner ? (tab.temporary ? 'temporary' : (allProfiles().find((p) => p.partition === tab.partition)?.id ?? null)) : null
       })
@@ -938,6 +1354,7 @@ const commands = {
       ...(t.owner ? [] : [{ label: L('Keep Running in the Background'), type: 'checkbox', checked: !!t.keep, click: () => commands.keep({ id }) }, { label: L`Keep All Tabs of ${labelOf(t)} Running`, type: 'checkbox', checked: (settings.get().keep ?? []).includes(t.partition), click: () => commands.keep({ id, profile: true }) }]),
       { label: L('Duplicate'), enabled: !!live && !t.owner && !blank(live), click: () => copyOf(live) },
       { label: W.grid?.includes(id) ? L('Remove From Grid') : L('Add to Grid'), click: () => commands.gridToggle({ id }) },
+      ...(!movable(t) ? [] : [{ label: L('Move to New Window'), enabled: userTabs(homeOf(t)).length > 1, click: () => commands.moveTo({ id }) }, ...windows.filter((w) => w !== homeOf(t)).map((w) => ({ label: L`Move to Window: ${titleOf(w).slice(0, 60).replaceAll('&', '&&')}`, click: () => commands.moveTo({ id, window: w.id }) }))]),
       ...(live ? [{ label: live.wc.isAudioMuted() ? L('Unmute Tab') : L('Mute Tab'), click: () => commands.mute({ id }) }] : []),
       { type: 'separator' },
       { label: L('Close Tab'), click: () => commands.close({ id }) },
@@ -946,13 +1363,13 @@ const commands = {
   },
   sets: () => listSets().map((s) => ({ label: s.label, n: s.tabs.length, titles: s.tabs.map((t) => t.title || t.url) })),
   saveSet: ({ label }) =>
-    saveSet(label, visible().filter((t) => !t.owner && !t.temporary && (t.url ?? t.wc.getURL()).startsWith('http')).map((t) => ({ title: withoutSecrets(t.title ?? t.wc.getTitle()), url: withoutSecrets(t.url ?? t.wc.getURL()), partition: t.partition, label: t.label, isPrivate: t.isPrivate ?? t.private, icon: (t.icon ?? '').length < 12_000 ? t.icon : null }))),
+    saveSet(label, visible().filter((t) => !t.owner && !t.temporary && (t.url ?? t.wc.getURL()).startsWith('http')).map((t) => ({ title: withoutText(withoutSecrets(t.title ?? t.wc.getTitle())), url: withoutText(withoutSecrets(t.url ?? t.wc.getURL())), partition: t.partition, label: t.label, isPrivate: t.isPrivate ?? t.private, icon: (t.icon ?? '').length < 12_000 ? t.icon : null }))),
   dropSet: ({ label }) => dropSet(label),
   openSet: ({ label }) => {
     const known = new Set([USER, ...allProfiles().map((p) => p.partition)]);
     const ids = (listSets().find((s) => s.label === label)?.tabs ?? []).map((t) => {
       const id = `t${++seq}`;
-      asleep.set(id, { ...t, id, ...(known.has(t.partition) || t.partition.startsWith('persist:me-') ? {} : { partition: USER, label: 'Default', isPrivate: false }) });
+      asleep.set(id, { ...t, id, home: here(), ...(known.has(t.partition) || t.partition.startsWith('persist:me-') ? {} : { partition: USER, label: 'Default', isPrivate: false }) });
       return id;
     });
     if (ids.length) activate(ids[0]);
@@ -970,6 +1387,16 @@ const commands = {
     if (!tab || blank(tab) || tab.owner) return;
     if (tab.private || isDev(tab)) return { error: L('Only public pages can be translated.') };
     newTab({ partition: tab.partition, label: tab.label }).open(`https://translate.google.com/translate?sl=auto&tl=${app.getLocale().split('-')[0]}&u=${encodeURIComponent(withoutSecrets(tab.wc.getURL()))}`).catch(() => {});
+  },
+  selection: async () => {
+    const tab = tabs.get(W.active);
+    return !ISOLATED && !!tab && !blank(tab) && !!(await probe(tab))?.text.trim();
+  },
+  translateSelection,
+  translateText: ({ text }) => translate(String(text), globalThis.pairLang, (url, options) => net.fetch(url, options)),
+  translateOpen: ({ text, target }) => {
+    const tab = tabs.get(W.active);
+    newTab(tab && !tab.owner ? { partition: tab.partition, label: tab.label, isPrivate: tab.private, temporary: tab.temporary } : {}).open(translatePage(String(text), target === 'en' ? 'en' : 'vi')).catch(() => {});
   },
   storage: () => {
     const tab = tabs.get(W.active);
@@ -1007,13 +1434,13 @@ const commands = {
   },
   showProfile: ({ id }) => {
     const p = allProfiles().find((x) => x.id === id);
-    const last = p && latest(ordered().filter((t) => !t.owner && !t.temporary && t.partition === p.partition));
+    const last = p && latest(ordered().filter((t) => !t.owner && !t.temporary && isHome(t) && t.partition === p.partition));
     if (last) activate(last.id);
   },
   switchProfile: ({ id }) => {
     const p = allProfiles().find((x) => x.id === id);
     if (!p) return;
-    const mine = ordered().filter((t) => !t.owner && !t.temporary && t.partition === p.partition);
+    const mine = ordered().filter((t) => !t.owner && !t.temporary && isHome(t) && t.partition === p.partition);
     if (W.grid && W.gridBy === 'profiles' && mine.length) return activate((mine.find((t) => W.grid.includes(t.id)) ?? latest(mine)).id);
     if (W.grid) setGrid(null);
     const empty = mine.find((t) => tabs.has(t.id) && blank(t));
@@ -1049,7 +1476,15 @@ const commands = {
     const { response } = await dialog.showMessageBox(W.win, { type: 'question', message: L`Delete the profile ${p.label}?`, detail: L('Its tabs close and its sign-ins are erased. Saved passwords and bookmarks are kept.'), buttons: [L('Delete Profile'), L('Cancel')], defaultId: 1, cancelId: 1 });
     if (response) return;
     for (const t of ordered()) if (t.partition === p.partition) closeTab(t.id);
-    for (let i = closed.length; i--; ) if (closed[i].partition === p.partition) closed.splice(i, 1);
+    for (let i = closed.length; i--; ) {
+      const entry = closed[i];
+      if (entry.tabs) {
+        const kept = entry.tabs.filter((t) => t.partition !== p.partition);
+        entry.active = Math.max(0, kept.indexOf(entry.tabs[entry.active]));
+        entry.tabs = kept;
+      }
+      if (entry.tabs ? !entry.tabs.length : entry.partition === p.partition) closed.splice(i, 1);
+    }
     await session.fromPartition(p.partition).clearData();
     dropProfile(id);
     push();
@@ -1155,6 +1590,7 @@ const commands = {
   float: ({ on }) => {
     if (W.floating === !!on) return;
     W.floating = !!on;
+    hideIcon();
     if (W.floating) W.win.contentView.addChildView(W.chrome);
     else {
       W.win.contentView.addChildView(W.chrome, 0);
@@ -1166,7 +1602,8 @@ const commands = {
     const t = anyTab(id);
     const p = t && !t.owner && !t.temporary && !W.grid && profileOf(t.partition);
     if (t && !isHome(t)) return within(homeOf(t), commands.close, { id });
-    const last = here() === main && p && groupOf(t) === W.person && !ordered().some((x) => x.id !== id && !x.owner && groupOf(x) === W.person);
+    const rest = userTabs(here()).filter((x) => x.id !== id);
+    const last = p && (rest.length || windows.length === 1) && groupOf(t) === W.person && !rest.some((x) => groupOf(x) === W.person);
     if (last && !(tabs.has(id) && blank(t))) newTab({ partition: p.partition, label: p.label, isPrivate: p.isPrivate });
     closeTab(id);
   },
@@ -1180,6 +1617,28 @@ const commands = {
     tab.open(u).then(refreshServers).catch((e) => tab.addError('app', e.message));
   },
   move: ({ id, before }) => moveTab(id, before),
+  moveTo: ({ id = W.active, window } = {}) => {
+    if (!window) return detach([id]);
+    const target = windows.find((w) => w.id === window);
+    if (target) moveToWindow([id], target);
+  },
+  moveGroup: ({ id, window } = {}) => {
+    const ids = groupTabs(here(), id).map((t) => t.id);
+    if (!window) return detach(ids);
+    const target = windows.find((w) => w.id === window);
+    if (target) moveToWindow(ids, target);
+  },
+  groupMenu: ({ id }) => {
+    const list = groupTabs(here(), id).filter(movable);
+    if (!list.length) return;
+    Menu.buildFromTemplate(
+      [
+        { label: L('Move Group to New Window'), enabled: userTabs(here()).length > list.length, click: () => commands.moveGroup({ id }) },
+        ...windows.filter((w) => w !== here()).map((w) => ({ label: L`Move Group to Window: ${titleOf(w).slice(0, 60).replaceAll('&', '&&')}`, click: () => commands.moveGroup({ id, window: w.id }) }))
+      ].map(({ click, ...item }) => ({ ...item, click: AsyncLocalStorage.bind(click) }))
+    ).popup({ window: W.win });
+  },
+  drag: ({ phase, id, group }) => (Object.hasOwn(dragging, phase) ? dragging[phase]({ id, group }) : undefined),
   mute: ({ id }) => {
     const wc = tabs.get(id)?.wc;
     wc?.setAudioMuted(!wc.isAudioMuted());
@@ -1206,7 +1665,7 @@ const commands = {
   },
   tidy: () => {
     const seen = new Map();
-    const list = ordered().filter((t) => !t.owner && (t.url ?? t.wc.getURL()).startsWith('http'));
+    const list = ordered().filter((t) => !t.owner && isHome(t) && (t.url ?? t.wc.getURL()).startsWith('http'));
     const extra = [];
     for (const t of list.sort((a, b) => (b.id === W.active) - (a.id === W.active) || !!b.pinned - !!a.pinned)) {
       const key = `${t.partition} ${t.url ?? t.wc.getURL()}`;
@@ -1288,6 +1747,7 @@ const commands = {
     sleep: sleepMinutes(),
     light: light(),
     pauseMedia: !!settings.get().pauseMedia,
+    selectionIcon: settings.get().selectionIcon !== false,
     ads: ads.on,
     offer: settings.get().offer !== false,
     downloads: DOWNLOADS,
@@ -1305,7 +1765,7 @@ const commands = {
     push();
   },
   setting: async ({ name, value }) => {
-    const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], lang: ['system', 'en', 'vi'], sleep: [0, 5, 10, 30, 60], pauseMedia: [true, false], side: [true, false], shelf: [true, false] };
+    const allowed = { theme: ['system', 'light', 'dark'], restore: [true, false], offer: [true, false], lang: ['system', 'en', 'vi'], sleep: [0, 5, 10, 30, 60], selectionIcon: [true, false], pauseMedia: [true, false], side: [true, false], shelf: [true, false] };
     if (!allowed[name]?.includes(value)) return;
     settings.set({ ...settings.get(), [name]: value });
     if (name === 'theme') nativeTheme.themeSource = value;
@@ -1514,7 +1974,7 @@ function writable(client, id) {
 
 function readable(client, id) {
   if (!id) return writable(client);
-  const tab = tabs.get(id === 'active' ? main.active : id);
+  const tab = tabs.get(id === 'active' ? front().active : id);
   if (!tab) throw new Error(`no tab ${id}`);
   if (tab.private) throw new Error('this tab uses a private profile');
   if (tab.owner && tab.owner !== client.id) throw new Error('this tab belongs to another session');
@@ -1557,7 +2017,7 @@ function installMcp() {
   const script = app.isPackaged ? join(HOME, 'mcp.mjs') : join(ROOT, 'src', 'mcp', 'server.mjs');
   if (app.isPackaged) for (const name of ['mcp.mjs', 'playwright.mjs', 'playwright-test.mjs']) copyFileSync(join(ROOT, 'dist', name), join(HOME, name));
   writeFileSync(LAUNCH, JSON.stringify({ command, args: app.isPackaged ? [] : [ROOT] }));
-  return setups(command, script, process.platform === 'win32');
+  return setups(command, script, process.platform === 'win32', DEV ? HOME : undefined);
 }
 
 function signIn(tab, { partition, account, base, path, project }) {
@@ -1932,7 +2392,8 @@ const tools = {
   async tabs(client) {
     await refreshServers();
     const list = [...tabs.values()].filter((t) => !t.private && (t.owner ? t.owner === client.id : agentMayOpen(t.wc.getURL())));
-    return { active: list.some((t) => t.id === main.active) ? main.active : null, tabs: list.map((t) => ({ id: t.id, url: t.wc.getURL(), title: t.wc.getTitle(), account: t.label, access: t.owner ? 'own' : 'read-only', ...(servers.get(t.id) && { server: servers.get(t.id) }) })) };
+    const { active } = front();
+    return { active: list.some((t) => t.id === active) ? active : null, tabs: list.map((t) => ({ id: t.id, url: t.wc.getURL(), title: t.wc.getTitle(), account: t.label, access: t.owner ? 'own' : 'read-only', ...(servers.get(t.id) && { server: servers.get(t.id) }) })) };
   },
   close(client, { tab }) {
     const list = tab ? [writable(client, tab)] : mine(client);
@@ -1941,14 +2402,14 @@ const tools = {
   }
 };
 
-const bringUp = (w = main) => {
+const bringUp = (w = front()) => {
   if (!w.win || QUIET) return;
   app.dock?.show();
   w.win.show();
   w.win.focus();
 };
 const openOutside = (url) => /^https?:/.test(url ?? '') && app.whenReady().then(() => setTimeout(() => {
-  const tab = startTab();
+  const tab = within(front(), startTab);
   tab.open(url).catch(() => {});
   bringUp(homeOf(tab));
 }, W.chrome ? 0 : 500));
@@ -1969,10 +2430,10 @@ process.on('uncaughtException', (e) => {
   appendFileSync(join(HOME, 'errors.log'), `${new Date().toISOString()} ${e.stack}\n`);
 });
 
-function openShell(title, show = true) {
+function openShell(title, show = true, bounds = null) {
   const away = process.env.PAIR_HIDDEN === 'away';
   const hidden = process.env.PAIR_HIDDEN === '1' || away;
-  W.win = new BaseWindow({ width: 1680, height: 1000, minWidth: 900, minHeight: 600, title, icon: join(ROOT, 'assets', 'icon.png'), show: show && !hidden && here() === main, ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } } : { titleBarStyle: 'hidden', titleBarOverlay: true, autoHideMenuBar: true }) });
+  W.win = new BaseWindow({ width: 1680, height: 1000, ...bounds, minWidth: 900, minHeight: 600, title, icon: join(ROOT, 'assets', 'icon.png'), show: show && !hidden, ...(MAC ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } } : { titleBarStyle: 'hidden', titleBarOverlay: true, autoHideMenuBar: true }) });
   const { win } = here();
   if (QUIET) silence(win);
   const w = here();
@@ -2004,11 +2465,32 @@ function openShell(title, show = true) {
     fit();
     fillWindow();
   }));
-  win.on('close', () => quitting || app.quit());
+  const keep = () => restored && !w.gone && saveSession();
+  win.on('resize', keep);
+  win.on('move', keep);
+  win.on('focus', () => {
+    touch(w);
+    keep();
+  });
+  win.on('close', (e) => {
+    if (quitting) return;
+    if (windows.length === 1 || ISOLATED) return app.quit();
+    e.preventDefault();
+    closeWindow(w);
+  });
+  const flush = () => {
+    saveSession();
+    lastSession.flush();
+  };
+  win.on('query-session-end', flush);
+  win.on('session-end', () => {
+    flush();
+    quitting = true;
+  });
   win.once('closed', () => {
     nativeTheme.off('updated', paintBack);
     nativeTheme.off('updated', paintTitleBar);
-    if (!chrome.webContents.isDestroyed()) chrome.webContents.close();
+    if (chrome.webContents && !chrome.webContents.isDestroyed()) chrome.webContents.close();
   });
   loadShell();
   W.chrome.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -2021,9 +2503,10 @@ app.whenReady().then(() => {
   speak();
   mkdirSync(HOME, { recursive: true });
   nativeTheme.themeSource = settings.get().theme ?? 'system';
+  nativeTheme.setMaxListeners(0);
   if (settings.get().downloads && existsSync(settings.get().downloads)) useDownloads(settings.get().downloads);
   connect = installMcp();
-  openShell('Pair Browser');
+  openShell(TITLE);
   ipcMain.on('test:leave', async (e) => {
     const [token, id] = [...testTabs].find(([, i]) => tabs.get(i)?.wc === e.sender) ?? [];
     const answer = token ? await W.chrome.webContents.executeJavaScript(`window.pairLeave?.(${JSON.stringify(token)})`).catch(() => true) : true;
@@ -2037,7 +2520,9 @@ app.whenReady().then(() => {
   });
   ipcMain.handle('cmd', (e, name, args) => {
     const w = everyWindow().find((x) => x.chrome?.webContents === e.sender);
-    return w && Object.hasOwn(commands, name) ? within(w, commands[name], args ?? {}) : undefined;
+    if (!w || !Object.hasOwn(commands, name)) return undefined;
+    if (!['area', 'ready', 'drop', 'float', 'storage'].includes(name)) touch(w);
+    return within(w, commands[name], args ?? {});
   });
   Menu.setApplicationMenu(Menu.buildFromTemplate([...(MAC ? [{ role: 'appMenu' }] : []), { role: 'editMenu' }, { role: 'windowMenu' }]));
   if (ISOLATED) {
@@ -2058,6 +2543,7 @@ app.whenReady().then(() => {
   const hidden = ['1', 'away'].includes(process.env.PAIR_HIDDEN);
   if (settings.get().restore === false) startTab();
   else if (!hidden || lastSession.get().tabs.length) restoreSession();
+  restored = true;
   setInterval(() => sleepIdle().catch(() => {}), 60_000);
   startBridge(createEndpoint(), tools, (client) => {
     live.delete(client.id);

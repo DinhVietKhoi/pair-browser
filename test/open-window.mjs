@@ -12,7 +12,7 @@ export const onScreen = process.env.PAIR_SCREEN === '1' && LINUX;
 export const skip = onScreen ? false : 'opens a real window: PAIR_SCREEN=1 in xvfb';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-export async function openWindow({ port, profiles, tabs, settings = {}, body = '' }) {
+export async function openWindow({ port, profiles, tabs, settings = {}, body = '', lang = 'en' }) {
   const home = mkdtempSync(join(tmpdir(), 'pair-window-'));
   const shots = process.env.PAIR_SHOTS ?? join(home, 'shots');
   let app, web, base, ui, main;
@@ -85,7 +85,7 @@ export async function openWindow({ port, profiles, tabs, settings = {}, body = '
   writeFileSync(join(home, 'profiles.json'), JSON.stringify(profiles.map((id) => ({ id, label: `Person ${id}`, color: '#2f6fed', isPrivate: false }))));
   writeFileSync(join(home, 'settings.json'), JSON.stringify(settings));
   writeFileSync(join(home, 'session.json'), JSON.stringify({ tabs: tabs.map(([path, who]) => ({ title: path, url: base + path, partition: who ? `persist:p-${who}` : 'persist:user', label: who ? `Person ${who}` : 'Default', isPrivate: false, pinned: false })), active: 0 }));
-  app = spawn(createRequire(import.meta.url)('electron'), [`--inspect=${port + 1}`, ROOT, `--remote-debugging-port=${port}`, '--use-mock-keychain', '--disable-backgrounding-occluded-windows', ...(process.env.CI ? ['--no-sandbox'] : [])], { env: { ...process.env, PAIR_LANG: 'en', PAIR_HOME: home, PAIR_CONFIG: join(home, 'none.mjs'), PAIR_HIDDEN: onScreen && !LINUX ? 'away' : '1' }, stdio: 'ignore' });
+  app = spawn(createRequire(import.meta.url)('electron'), [`--inspect=${port + 1}`, ROOT, `--remote-debugging-port=${port}`, '--use-mock-keychain', '--disable-backgrounding-occluded-windows', ...(process.env.CI ? ['--no-sandbox'] : [])], { env: { ...process.env, PAIR_LANG: lang, PAIR_HOME: home, PAIR_CONFIG: join(home, 'none.mjs'), PAIR_HIDDEN: onScreen && !LINUX ? 'away' : '1' }, stdio: 'ignore' });
   let page;
   for (let i = 0; i < 100 && !page; i++) {
     await wait(150);

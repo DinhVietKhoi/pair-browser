@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HOME, LAUNCH } from './shared-paths.mjs';
+import { DEV_HOME, HOME, INSTALLED, LAUNCH } from './shared-paths.mjs';
 
 const PREFIX = 'pair-agent-';
 const erase = (dir) => rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 });
@@ -34,7 +34,10 @@ export function startIsolated({ show = false, args = [], stdio = 'ignore' } = {}
     } catch {}
   }
   const home = mkdtempSync(join(tmpdir(), `${PREFIX}${process.pid}-`));
-  const child = launchApp(['--force-color-profile=srgb', ...args], { PAIR_HOME: home, PAIR_CONFIG: process.env.PAIR_CONFIG ?? join(HOME, 'config.mjs'), PAIR_ISOLATED: '1', PAIR_PARENT: String(process.pid), PAIR_HIDDEN: !show ? '1' : process.env.PAIR_HIDDEN === 'away' ? 'away' : '0' }, { stdio });
+  const own = join(HOME, 'config.mjs');
+  const borrowed = !process.env.PAIR_CONFIG && HOME === DEV_HOME && !existsSync(own);
+  const settings = borrowed ? { PAIR_CONFIG: join(INSTALLED, 'config.mjs'), PAIR_FLOWS: join(HOME, 'flows') } : { PAIR_CONFIG: process.env.PAIR_CONFIG ?? own };
+  const child = launchApp(['--force-color-profile=srgb', ...args], { PAIR_HOME: home, ...settings, PAIR_ISOLATED: '1', PAIR_PARENT: String(process.pid), PAIR_HIDDEN: !show ? '1' : process.env.PAIR_HIDDEN === 'away' ? 'away' : '0' }, { stdio });
   child.on('error', () => {});
   const gone = new Promise((r) => child.once('exit', r));
   let stopped = null;

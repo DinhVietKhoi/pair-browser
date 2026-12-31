@@ -691,6 +691,7 @@ export class Tab extends EventEmitter {
       return;
     }
     const scale = this.owner || !area ? 1 : Math.min(1, area.width / width);
+    this.scale = scale;
     if (area) this.view.setBounds({ x: area.x, y: area.y, width: Math.min(area.width, Math.round(width * scale)), height: area.height });
     await this.cdp('Emulation.setDeviceMetricsOverride', { width, height: height ?? Math.round((area?.height ?? 900) / scale), deviceScaleFactor: 0, mobile: !!viewport.mobile, scale });
   }

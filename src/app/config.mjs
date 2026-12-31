@@ -3,12 +3,14 @@ import { existsSync, realpathSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { HOME } from '../shared-paths.mjs';
+import { DEV, HOME, INSTALLED } from '../shared-paths.mjs';
 
 app.setName('Pair Browser');
 app.setPath('userData', HOME);
 
-const file = process.env.PAIR_CONFIG ?? join(app.getPath('userData'), 'config.mjs');
+const own = join(app.getPath('userData'), 'config.mjs');
+const borrowed = DEV && !process.env.PAIR_CONFIG && !existsSync(own);
+const file = process.env.PAIR_CONFIG ?? (borrowed ? join(INSTALLED, 'config.mjs') : own);
 const loaded = existsSync(file) ? (await import(pathToFileURL(file).href)).default : {};
 const expand = (p) => resolve(p.replace(/^~(?=[\\/]|$)/, homedir()));
 
@@ -34,7 +36,7 @@ export const projectNamed = (name) => {
   if (!p) throw new Error(`no project "${name}" in config.mjs${config.projects ? `, there is: ${Object.keys(config.projects).join(', ')}` : ''}`);
   return p;
 };
-export const FLOWS = expand(config.flowsDir ?? join(dirname(file), 'flows'));
+export const FLOWS = expand(config.flowsDir ?? process.env.PAIR_FLOWS ?? join(borrowed ? HOME : dirname(file), 'flows'));
 export const ISOLATED = process.env.PAIR_ISOLATED === '1';
 export const SHOTS = expand(config.shotsDir ?? (ISOLATED ? join(tmpdir(), 'pair-browser-shots') : join(app.getPath('userData'), 'shots')));
 export let DOWNLOADS = expand(config.downloadsDir ?? app.getPath('downloads'));
