@@ -53,7 +53,9 @@ const cmd = (name, args = {}) => ui(`pair.cmd(${JSON.stringify(name)}, ${JSON.st
 const open = async (path) => {
   await cmd('new');
   await cmd('go', { url: `${base}${path}` });
-  await until(path, async () => (await ui('state')).tabs.find((t) => t.url.endsWith(path) && t.title === `Page ${path}` && !t.loading));
+  await until(path, async () => (await ui('state')).tabs.find((t) => t.url.endsWith(path) && t.title === `Page ${path}` && !t.loading), 30_000).catch(async (e) => {
+    throw new Error(`${e.message} ${JSON.stringify((await ui('state')).tabs)}`);
+  });
   const page = await attach(new RegExp(`site\\.localhost.*${path}$`));
   await until('drawn', () => page("!!document.getElementById('words')"));
   return page;
