@@ -156,6 +156,16 @@ details summary span:first-child { flex: 1; min-width: 0; overflow: hidden; text
 .tab.mixed::before { content: ''; position: absolute; z-index: 1; left: 21px; top: 21px; width: 9px; height: 9px; border-radius: 50%; background: var(--tint); border: 1.5px solid var(--panel); pointer-events: none; }
 .team { display: flex; gap: 4px; align-items: center; flex: none; padding: 0 4px; border-radius: 11px; background: color-mix(in srgb, var(--agent) 14%, transparent); -webkit-app-region: no-drag; }
 .team .tab { flex: 0 0 150px; }
+.tab.torn { opacity: .35; }
+.takes { outline: 2px solid var(--agent); outline-offset: -2px; background: color-mix(in srgb, var(--agent) 18%, transparent); }
+#dropmark { position: fixed; z-index: 5; width: 3px; border-radius: 2px; background: var(--agent); pointer-events: none; }
+body.ghost { height: 100vh; flex-direction: row; align-items: center; padding: 0 12px; background: var(--panel); border: 1px solid var(--agent); white-space: nowrap; }
+body.offer-translate { height: 100vh; margin: 0; background: transparent; }
+body.offer-translate button { width: 100vh; height: 100vh; display: grid; place-items: center; padding: 0; border: 1px solid var(--agent); border-radius: 8px; background: var(--panel); color: var(--agent); }
+body.offer-translate svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+#drop.translation { width: min(360px, 100% - 20px); translate: none; }
+.translation .said { max-height: 40vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+body.ghost span { overflow: hidden; text-overflow: ellipsis; }
 .chip { height: 32px; padding: 0 8px; color: var(--agent); font-weight: 600; white-space: nowrap; }
 .chip:hover { background: var(--raised); }
 #drop { position: absolute; z-index: 5; left: 50%; translate: -50%; width: min(760px, 100% - 20px); top: 86px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px; }

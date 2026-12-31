@@ -87,7 +87,7 @@ Bản cài chưa ký với Apple và Microsoft nên lần đầu mở sẽ bị 
 - **macOS hỏi quyền đọc Desktop hay Documents**: chỉ hỏi sau khi bạn bấm **Hiện tên nhánh** hoặc mở kết quả test, vì project nằm trong thư mục đó. Cập nhật xong sẽ hỏi lại vì app chưa ký.
 - **Linux AppImage**: `chmod +x` file đó rồi mở.
 
-Chạy từ mã nguồn (Node 22 trở lên): `npm install` rồi `npm start`.
+Chạy từ mã nguồn (Node 22 trở lên): `npm install` rồi `npm start`. Bản này để dữ liệu ở `pair-browser-dev`, cạnh thư mục của bản đã cài, nên mở được cùng lúc cả hai. Cửa sổ có tên “Pair Browser (dev)”, và đọc `config.mjs` của bản đã cài khi chưa có file riêng. Tới 0.9.0 nó dùng chung thư mục `pair-browser` với bản đã cài: muốn dùng tiếp dữ liệu đó thì tắt bản đã cài rồi chạy với `PAIR_HOME` trỏ tới thư mục đó. Agent từng kết nối với bản chạy từ mã nguồn cần kết nối lại, tên mới là `pair-browser-dev` (trừ khi đặt `PAIR_HOME`).
 
 ## Những gì nó không làm
 
@@ -127,6 +127,8 @@ Chạy từ mã nguồn (Node 22 trở lên): `npm install` rồi `npm start`.
 - **Tab nền tự ngủ** sau 10 phút để trả lại RAM. Tab đang phát tiếng, dùng camera, có thứ bạn đang gõ hoặc tick dở, hay có hỏi trước khi rời trang thì không ngủ.
 - Mở lại app là có lại các tab cũ, chỉ tải tab đang xem.
 - **Ghim tab**, và **tab set**: lưu các tab đang mở dưới một tên, sau này mở lại cả nhóm. Bấm chuột phải vào tab để xem thêm.
+- **Tách tab ra cửa sổ riêng**: kéo tab ra khỏi thanh tab là thành một cửa sổ mới, thả lên thanh tab của cửa sổ khác là gộp vào. Kéo chip của một profile thì cả nhóm tab đi theo. Trang không tải lại. Bấm chuột phải vào tab hoặc chip, hay gõ `>`, để làm bằng bàn phím. Đóng cửa sổ là đóng các tab trong đó, ⌘⇧T mở lại cả cửa sổ; mở lại app thì đủ mọi cửa sổ. Tab của agent giữ nguyên chỗ. Trên Linux dùng Wayland, chương trình không biết con trỏ đang ở đâu trên màn hình nên không kéo tách được và không nhớ vị trí cửa sổ: dùng menu.
+- **Dịch chữ đang bôi đen**: bôi đen xong có một nút nhỏ cạnh đó; bấm nút, chuột phải hoặc gõ `>` thì bản dịch hiện ngay cạnh chữ, kèm ngôn ngữ nguồn, nút Copy và nút mở Google Dịch. Chưa bấm thì không gửi gì; bấm thì chỉ gửi đúng đoạn đã chọn, tối đa 5.000 ký tự, không kèm cookie hay địa chỉ trang. Phần dịch dùng một địa chỉ miễn phí của Google không có tài liệu hay cam kết; nếu nó ngừng trả lời, khung sẽ báo lỗi và vẫn mở được Google Dịch. Nút không hiện trong ô nhập, tab của agent hay chữ nằm trong frame, và tắt được trong Cài đặt. Bấm vào thanh địa chỉ thì chọn hết địa chỉ.
 - **Đồng bộ** bookmark, bộ tab, environment và tên profile giữa các máy qua một thư mục trong iCloud, Google Drive, Dropbox hay OneDrive của chính bạn. Không cần tài khoản, không có server. Mật khẩu, phiên đăng nhập và lịch sử không được đồng bộ, còn file trong thư mục đó thì không mã hoá.
 - **Ô địa chỉ**: gõ `@yt mèo` để tìm trên YouTube (còn có `@gh`, `@maps`, `@img`, `@wiki`, `@npm`, `@mdn`, `@so`), gõ `12*3.5` là ra kết quả, gõ `>` để thấy mọi lệnh: đổi máy tìm kiếm, tốc độ video, lưu PDF, copy link bỏ phần theo dõi, đóng tab trùng.
 - **Chế độ đọc** chỉ giữ lại bài viết. **Dịch bằng Google** mở bản dịch; địa chỉ trang được gửi cho Google nên không dùng được ở profile private và trang dev.
@@ -235,6 +237,17 @@ Chưa cấu hình thì agent chỉ mở được localhost. Muốn cho thêm hos
 `projects` khai cách đăng nhập riêng cho từng site, có cả mã 2FA. Hết phiên thì lần mở trang kế tiếp tự đăng nhập lại. Kịch bản lưu trong thư mục `flows` cạnh `config.mjs`, mỗi dự án một thư mục.
 
 File này chạy như code bên trong app, nên chỉ để code bạn tin. Nó nằm ngoài repo, nhờ vậy host và tài khoản của bạn không lọt vào git.
+
+</details>
+
+<details>
+<summary><b>Test của repo</b></summary>
+
+```sh
+npm test
+```
+
+Test mở app không hiện cửa sổ và điều khiển qua MCP server. `test/window.test.mjs` còn soi ảnh của cửa sổ thật, `test/drag.test.mjs` kéo thả bằng chuột thật. Cả hai chỉ chạy trên Linux với `PAIR_SCREEN=1`, trong màn hình ảo; bài kéo thả cần thêm `xdotool`. Kéo chuột thật trên macOS và Windows chưa được test tự động.
 
 </details>
 

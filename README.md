@@ -94,6 +94,8 @@ npm install
 npm start
 ```
 
+Run from source, it keeps its data in `pair-browser-dev`, next to the data of the installed app, so both can be open at once. Its window is titled “Pair Browser (dev)”, and it reads the `config.mjs` of the installed app until it has one of its own. Up to 0.9.0 it shared the folder of the installed app, `pair-browser`: to keep using that data, start it with `PAIR_HOME` set to that folder while the installed app is closed. Agents connected to a version run from source need to be connected again, under the new name `pair-browser-dev`, unless you set `PAIR_HOME`.
+
 ## What it does not do
 
 - No extensions, no passkeys, and no DRM video (Netflix, Spotify).
@@ -133,6 +135,8 @@ npm start
 - **Background tabs sleep** after 10 minutes and give their memory back. A tab stays awake while it plays sound, uses the camera, holds something you typed or ticked, or asks before leaving.
 - Tabs come back after a restart. Only the one you were on is loaded.
 - **Pinned tabs**, and **tab sets**: save the open tabs under a name and open them all again later. Right-click a tab for more.
+- **Tabs in windows of their own**: pull a tab off the strip to give it a window, or drop it on the strip of another window to merge it. The chip of a profile takes all tabs of that profile with it. Pages are not loaded again. Right-click a tab or a chip, or type `>`, to do the same from the keyboard. Closing a window closes its tabs and ⌘⇧T brings the whole window back; all windows return after a restart. Tabs of agents stay where they are. On Linux with Wayland, programs cannot know where the pointer is on the screen, so tabs cannot be dragged out and window places are not kept: use the menu.
+- **Translate what you select**: a small button appears next to the selection; press it, use the right-click menu or type `>`, and the translation opens beside the text, with the language it came from, Copy and a link to Google Translate. Nothing is sent until you press, and then only the selected words, up to 5,000 characters, without cookies or the address of the page. It uses a free Google address that Google does not document or promise; if it stops answering, the box says so and still opens Google Translate. The button does not appear in fields, on tabs of agents or in selections inside frames, and Settings turns it off. A click in the address bar selects the whole address.
 - **Sync** keeps bookmarks, tab sets, environments and profile names the same on your computers through a folder in your own iCloud, Google Drive, Dropbox or OneDrive. There is no account and no server. Passwords, sign-ins and history are not synced, and the files in that folder are not encrypted.
 - **Address bar**: `@yt cats` searches YouTube (also `@gh`, `@maps`, `@img`, `@wiki`, `@npm`, `@mdn`, `@so`), `12*3.5` shows the result, and `>` lists every command: another search engine, video speed, save as PDF, copy a link without tracking, close duplicate tabs.
 - **Reading view** shows only the article. **Translate with Google** opens a translated copy; it sends the page address to Google, so it is off for private profiles and dev sites.
@@ -307,7 +311,7 @@ React 19 no longer stores source positions on elements, but in development it ke
 npm test
 ```
 
-The tests start the app without a window and drive it through the MCP server. `test/window.test.mjs` also checks pictures of a real window; it runs only on Linux with `PAIR_SCREEN=1`, in a virtual display.
+The tests start the app without a window and drive it through the MCP server. `test/window.test.mjs` also checks pictures of a real window, and `test/drag.test.mjs` drags with the real mouse. Both run only on Linux with `PAIR_SCREEN=1`, in a virtual display; the drag test also needs `xdotool`. Dragging with a real mouse on macOS and Windows has no automated test.
 
 </details>
 

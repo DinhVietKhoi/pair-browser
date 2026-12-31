@@ -1,6 +1,7 @@
 import '../ui/lang.js';
 import { cleanUrl } from './find.mjs';
 import { withoutSecrets } from './policy.mjs';
+import { withoutText } from './translate.mjs';
 import { app, clipboard, dialog, Menu, shell, systemPreferences } from 'electron';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -24,6 +25,7 @@ export function store(name, initial) {
   app.on('before-quit', () => timer && flush());
   return {
     get: () => value,
+    flush: () => timer && flush(),
     set(next) {
       value = next;
       timer ??= setTimeout(flush, 800);
@@ -81,8 +83,8 @@ const permissions = store('permissions', {});
 export const lastSession = store('session', { tabs: [], active: 0 });
 
 export function visited(address, name) {
-  const title = name && withoutSecrets(name);
-  const url = withoutSecrets(address);
+  const title = name && withoutText(withoutSecrets(name));
+  const url = withoutText(withoutSecrets(address));
   if (!/^https?:/.test(url)) return;
   const all = history.get();
   all[url] = { title: title || all[url]?.title || '', n: (all[url]?.n ?? 0) + (title ? 0 : 1), at: Date.now() };
@@ -169,7 +171,7 @@ export function handleDownloads(session, own, notify, forTest) {
   });
 }
 
-export function contextMenu(wc, p, { openTab, inspect, onEdit, search }) {
+export function contextMenu(wc, p, { openTab, inspect, onEdit, search, translate }) {
   const items = [];
   const group = (...list) => list.length && items.push(...(items.length ? [{ type: 'separator' }] : []), ...list);
   if (/^https?:/.test(p.linkURL)) group({ label: L('Open Link in New Tab'), click: () => openTab(p.linkURL) }, { label: L('Copy Link'), click: () => clipboard.writeText(p.linkURL) }, ...(cleanUrl(p.linkURL) === p.linkURL ? [] : [{ label: L('Copy Link Without Tracking'), click: () => clipboard.writeText(cleanUrl(p.linkURL)) }]));
@@ -177,6 +179,7 @@ export function contextMenu(wc, p, { openTab, inspect, onEdit, search }) {
   if (p.misspelledWord) group(...p.dictionarySuggestions.slice(0, 4).map((w) => ({ label: w, click: () => { onEdit(); wc.replaceMisspelling(w); } })));
   if (p.isEditable) group({ label: L('Cut'), enabled: p.editFlags.canCut, click: () => { onEdit(); wc.cut(); } }, { label: L('Copy'), enabled: p.editFlags.canCopy, click: () => wc.copy() }, { label: L('Paste'), enabled: p.editFlags.canPaste, click: () => { onEdit(); wc.paste(); } });
   else if (p.selectionText.trim()) group({ label: L('Copy'), click: () => wc.copy() }, { label: L`Search ${search.name}`, click: () => openTab(search.url(p.selectionText.trim())) });
+  if (translate && p.selectionText.trim()) group({ label: L('Translate with Google'), click: translate });
   if (!items.length) group({ label: L('Back'), enabled: wc.navigationHistory.canGoBack(), click: () => wc.navigationHistory.goBack() }, { label: L('Forward'), enabled: wc.navigationHistory.canGoForward(), click: () => wc.navigationHistory.goForward() }, { label: L('Reload'), click: () => wc.reload() }, { label: L('Open in System Browser'), click: () => /^https?:/.test(wc.getURL()) && shell.openExternal(wc.getURL()) });
   group({ label: L('Inspect Element'), click: inspect });
   Menu.buildFromTemplate(items).popup();

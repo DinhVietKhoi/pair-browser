@@ -8,7 +8,11 @@ const appData = {
   win32: () => process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming')
 }[process.platform] ?? (() => process.env.XDG_CONFIG_HOME || join(homedir(), '.config'));
 
-export const HOME = process.env.PAIR_HOME ?? join(appData(), 'pair-browser');
+export const homeFor = ({ PAIR_HOME, PAIR_ISOLATED }, fromSource) => PAIR_HOME ?? join(appData(), fromSource && PAIR_ISOLATED !== '1' ? 'pair-browser-dev' : 'pair-browser');
+export const HOME = homeFor(process.env, !!process.defaultApp);
+export const INSTALLED = join(appData(), 'pair-browser');
+export const DEV_HOME = join(appData(), 'pair-browser-dev');
+export const DEV = !!process.defaultApp && HOME === DEV_HOME;
 export const LAUNCH = join(HOME, 'launch.json');
 
 export function createEndpoint() {

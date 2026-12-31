@@ -385,7 +385,7 @@ test('the grid can show profiles, each with its own tabs', async () => {
   await cmd('grid');
 });
 
-test('an agent shows up as soon as its session starts and gets the shared rules', async () => {
+test('an agent shows up as soon as its session starts and gets the shared rules', async (t) => {
   const folder = join(home, 'my-shop');
   mkdirSync(folder, { recursive: true });
   const settled = join(home, 'claude-config');
@@ -393,6 +393,7 @@ test('an agent shows up as soon as its session starts and gets the shared rules'
   writeFileSync(join(settled, 'sessions', `${process.pid}.json`), JSON.stringify({ pid: process.pid, name: 'Checkout page', status: 'idle' }));
   const client = new Client({ name: 'codex-mcp-client', version: '1' });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'src', 'mcp', 'server.mjs')], cwd: folder, env: { ...env, CLAUDE_CONFIG_DIR: settled } }));
+  t.after(() => client.close().catch(() => {}));
   assert.match(client.getInstructions(), /same for every agent/);
   await until('the agent', async () => (await state()).sessions.some((a) => a.name === 'Codex' && a.folder === 'my-shop' && a.title === 'Checkout page' && a.status === 'idle' && !a.used));
   assert.equal(await ui(`document.getElementById('agents').lastChild.textContent`), 'Agent ready');
@@ -488,6 +489,47 @@ test('what another site did is forgotten when the tab returns to a dev page', as
   await until('back', async () => (await state()).tabs.some((t) => t.title === 'Page /two'));
   const seen = (await agent('requests', { tab: 'active', all: true, body: true })) + (await agent('console_errors', { tab: 'active' }));
   assert.doesNotMatch(seen, /4321|balance|bank/);
+});
+
+test('one click in the address bar picks the whole address, later clicks keep what the user picks', async () => {
+  await open('/address-bar');
+  const input = await attach(/ui\/index\.html/, true);
+  const [left, y] = await ui("(() => { const b = $('url').getBoundingClientRect(); return [b.x, b.y + b.height / 2]; })()");
+  const click = async (x, clickCount = 1) => {
+    for (const type of ['mousePressed', 'mouseReleased']) await input('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount });
+  };
+  const picked = () => ui("[document.activeElement === $('url'), $('url').value.slice($('url').selectionStart, $('url').selectionEnd), $('url').value]");
+  await ui("$('toast').hidden = true; $('url').blur(); drawBar(state.tabs.find((t) => t.id === state.active))");
+  await click(left + 40);
+  let [focused, text, value] = await picked();
+  assert.ok(focused && value.includes('/address-bar'));
+  assert.equal(text, value);
+  await ui('drawBar(state.tabs.find((t) => t.id === state.active))');
+  await ui("suggestFor($('url').value)");
+  await sleep(500);
+  assert.equal((await picked())[1], value);
+  await sleep(600);
+  await click(left + 40);
+  assert.equal((await picked())[1], '');
+
+  await ui("$('url').blur()");
+  await sleep(600);
+  await click(left + 40);
+  await click(left + 40, 2);
+  [focused, text, value] = await picked();
+  assert.ok(focused && text && text.length < value.length, text);
+
+  await ui("$('url').blur()");
+  await ui("window.dispatchEvent(new Event('focus'))");
+  assert.equal((await picked())[0], false);
+
+  await ui("$('url').focus(); $('url').value = 'half typed'; window.dispatchEvent(new Event('blur'))");
+  assert.equal((await picked())[0], false);
+  await sleep(600);
+  await click(left + 40);
+  [focused, text, value] = await picked();
+  assert.deepEqual([focused, text, value], [true, '', 'half typed']);
+  await ui("$('url').blur()");
 });
 
 test('pop-ups open only after a click', async () => {

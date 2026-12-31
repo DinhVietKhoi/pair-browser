@@ -48,7 +48,7 @@ jobs:
       - run: npm ci
       - run: npm test
         if: runner.os != 'Linux'
-      - run: sudo apt-get update -q && sudo apt-get install -yq imagemagick
+      - run: sudo apt-get update -q && sudo apt-get install -yq imagemagick xdotool
         if: runner.os == 'Linux'
       - run: xvfb-run -a -s "-screen 0 1920x1200x24" npm test
         if: runner.os == 'Linux'

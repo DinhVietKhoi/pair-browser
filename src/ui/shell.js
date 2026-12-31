@@ -45,23 +45,42 @@ function render(el, key, build) {
 
 let dragging = null;
 let swallow = false;
-function startDrag(e, el, t) {
-  if (e.button || e.target.closest('.shut') || el.closest('.team')) return;
+function startDrag(e, el, what) {
+  if (e.button || e.target.closest('.shut') || el.closest('.team') || (what.group && !state.tearable)) return;
   const x0 = e.clientX;
+  const y0 = e.clientY;
   const all = [...document.querySelectorAll('#tabs > .tab')];
   const boxes = all.map((n) => n.getBoundingClientRect());
   const from = all.indexOf(el);
-  const step = boxes[from].width + 4;
+  const step = what.group ? 0 : boxes[from].width + 4;
+  const whole = state.tearable && (what.group ? !!state.profiles.find((p) => p.id === what.group)?.alone : state.alone);
   let to = from;
+  let torn = false;
+  const tear = (phase) => cmd('drag', { phase, ...what });
+  const unsort = () => {
+    for (const n of all) n.style.transform = '';
+    to = from;
+  };
   const move = (ev) => {
     const dx = ev.clientX - x0;
+    const away = state.tearable && (Math.abs(ev.clientY - y0) > 40 || ev.clientX < 0 || ev.clientX > innerWidth || ev.clientY < 0);
     if (!dragging) {
-      if (Math.abs(dx) < 5) return;
-      dragging = t.id;
+      if (!away && !(whole && Math.hypot(dx, ev.clientY - y0) >= 5) && (what.group || Math.abs(dx) < 5)) return;
+      dragging = what.group ?? what.id;
       el.setPointerCapture(ev.pointerId);
       el.classList.add('held');
       $('tabs').classList.add('sorting');
+      if (whole) tear('start');
     }
+    if (whole) return tear('move');
+    if (away !== torn) {
+      torn = away;
+      el.classList.toggle('torn', torn);
+      if (torn) unsort();
+      tear(torn ? 'start' : 'cancel');
+    }
+    if (torn) return tear('move');
+    if (what.group) return;
     const x = Math.min(Math.max(boxes[from].x + dx, boxes[0].x), boxes.at(-1).right - boxes[from].width);
     el.style.transform = `translateX(${x - boxes[from].x}px)`;
     const mid = x + boxes[from].width / 2;
@@ -70,28 +89,75 @@ function startDrag(e, el, t) {
       if (i !== from) n.style.transform = i > from && i <= to ? `translateX(${-step}px)` : i < from && i >= to ? `translateX(${step}px)` : '';
     });
   };
-  const end = () => {
+  const stop = () => {
     window.removeEventListener('pointermove', move);
     window.removeEventListener('pointerup', end);
-    window.removeEventListener('pointercancel', end);
-    if (!dragging) return;
+    window.removeEventListener('pointercancel', abort);
+    window.removeEventListener('keydown', escape, true);
+    if (!dragging) return false;
     dragging = null;
     swallow = true;
-    setTimeout(() => (swallow = false));
+    el.classList.remove('held', 'torn');
     $('tabs').classList.remove('sorting');
+    return true;
+  };
+  const redraw = () => {
+    once.delete($('tabs'));
+    drawTabs();
+  };
+  const end = () => {
+    const held = stop();
+    setTimeout(() => (swallow = false));
+    if (!held) return;
+    if (whole || torn) {
+      redraw();
+      return tear('drop');
+    }
+    if (what.group) return redraw();
     const mine = byProfile().flatMap((g) => g.list);
     const [moved] = mine.splice(from, 1);
     const before = mine[to]?.id ?? null;
     mine.splice(to, 0, moved);
     state.tabs = [...mine, ...state.tabs.filter((x) => x.agent)];
-    once.delete($('tabs'));
-    drawTabs();
+    redraw();
     if (to !== from) cmd('move', { id: moved.id, before });
+  };
+  const abort = () => {
+    if (!stop()) return;
+    window.addEventListener('pointerup', () => setTimeout(() => (swallow = false)), { once: true });
+    redraw();
+    if (whole || torn) tear('cancel');
+  };
+  const escape = (ev) => {
+    if (ev.key !== 'Escape' || !dragging) return;
+    ev.stopPropagation();
+    abort();
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', end);
-  window.addEventListener('pointercancel', end);
+  window.addEventListener('pointercancel', abort);
+  window.addEventListener('keydown', escape, true);
 }
+
+window.dropMark = (x, group) => {
+  for (const n of document.querySelectorAll('.takes')) n.classList.remove('takes');
+  $('dropmark').hidden = true;
+  if (x === null) return null;
+  const same = group === 'temporary' ? [] : [...document.querySelectorAll('#tabs > .tab')].filter((n) => n.dataset.group === (group ?? ''));
+  if (!same.length) {
+    const chip = [...document.querySelectorAll('#tabs > .bunch')].find((n) => n.dataset.group === group);
+    (chip ?? $('tabs')).classList.add('takes');
+    return null;
+  }
+  const next = same.find((n) => {
+    const b = n.getBoundingClientRect();
+    return x < b.x + b.width / 2;
+  });
+  const b = (next ?? same.at(-1)).getBoundingClientRect();
+  Object.assign($('dropmark').style, { left: `${next ? b.x - 3 : b.right + 1}px`, top: `${b.y}px`, height: `${b.height}px` });
+  $('dropmark').hidden = false;
+  return next?.dataset.id ?? null;
+};
 const hostOf = (url) => {
   try {
     return new URL(url).host.replace(/^www\./, '');
@@ -107,7 +173,7 @@ const isFolded = (g, size) => folded.get(g) ?? size > 3;
 
 function drawTab(t) {
   const mark = t.icon && !t.agent && !t.loading ? h('img', { class: 'fav', src: t.icon, alt: '', title: t.asleep ? L('Asleep, click to load') : t.label }) : h('span', { class: `who${t.agent ? ' agent' : ''}${t.loading ? ' busy' : ''}`, title: t.asleep ? L('Asleep, click to load') : t.label });
-  const el = h('div', { class: `tab${t.id === state.active ? ' on' : ''}${t.asleep ? ' asleep' : ''}${t.pinned ? ' pinned' : ''}${state.grid?.includes(t.id) ? ' shown' : ''}`, oncontextmenu: (e) => { e.preventDefault(); cmd('tabMenu', { id: t.id }); }, onauxclick: (e) => e.button === 1 && cmd('close', { id: t.id }), onpointerdown: (e) => startDrag(e, el, t) },
+  const el = h('div', { class: `tab${t.id === state.active ? ' on' : ''}${t.asleep ? ' asleep' : ''}${t.pinned ? ' pinned' : ''}${state.grid?.includes(t.id) ? ' shown' : ''}`, oncontextmenu: (e) => { e.preventDefault(); cmd('tabMenu', { id: t.id }); }, onauxclick: (e) => e.button === 1 && cmd('close', { id: t.id }), onpointerdown: (e) => startDrag(e, el, { id: t.id }), 'data-id': t.id, 'data-group': t.profile ?? '' },
     mark,
     h('button', { class: 'name', role: 'tab', 'aria-selected': String(t.id === state.active), title: L`${t.title}\n${t.label}\n${window.pair.mac ? '⌘' : 'Ctrl'}-click to add to the grid`, onclick: (e) => !swallow && cmd(e.metaKey || e.ctrlKey ? 'gridToggle' : 'activate', { id: t.id }) }, t.url ? t.title || t.url : L('New tab')),
     t.sound && h('button', { class: 'shut', 'aria-label': t.sound === 'on' ? L('Mute tab') : L('Unmute tab'), title: t.sound === 'on' ? L('Mute tab') : L('Unmute tab'), onclick: () => cmd('mute', { id: t.id }) }, t.sound === 'on' ? '♪' : '♪̸'),
@@ -126,7 +192,7 @@ function byProfile() {
 }
 function bunch({ p, list }) {
   const open = list.length > 0;
-  const el = h('button', { class: `bunch${open ? ' open' : ''}`, 'aria-expanded': String(open), title: open ? L`Tabs of ${p.label}, open the list of profiles` : L`Show the tabs of ${p.label}`, onclick: () => (open ? showProfiles() : cmd('showProfile', { id: p.id })) }, h('span', { class: 'cut' }, p.label), h('span', { class: 'many' }, String(open ? list.length : p.tabs)));
+  const el = h('button', { class: `bunch${open ? ' open' : ''}`, 'data-group': p.id, 'aria-expanded': String(open), title: open ? L`Tabs of ${p.label}, open the list of profiles` : L`Show the tabs of ${p.label}`, onclick: () => !swallow && (open ? showProfiles() : cmd('showProfile', { id: p.id })), onpointerdown: (e) => startDrag(e, el, { group: p.id }), oncontextmenu: (e) => { e.preventDefault(); cmd('groupMenu', { id: p.id }); } }, h('span', { class: 'cut' }, p.label), h('span', { class: 'many' }, String(open ? list.length : p.tabs)));
   if (p.color) el.style.setProperty('--tint', p.color);
   return el;
 }
@@ -134,14 +200,14 @@ function bunch({ p, list }) {
 function drawTabs() {
   if (dragging) return;
   const people = !!state.grid && state.gridBy === 'profiles';
-  render($('tabs'), [people, state.profile, state.profiles.map((p) => [p.id, p.label, p.color, p.tabs]), state.active, state.grid, [...folded], new Set(state.tabs.filter((t) => !t.agent).map((t) => t.label)).size > 1, state.tabs.map((t) => [t.id, t.title, t.url, t.agent, t.loading, t.label, t.asleep, t.icon, t.sound, t.color, t.pinned, t.errors > 0])], () => {
+  render($('tabs'), [people, state.profile, state.profiles.map((p) => [p.id, p.label, p.color, p.tabs]), state.windows.length, state.active, state.grid, [...folded], new Set(state.tabs.filter((t) => !t.agent).map((t) => t.label)).size > 1, state.tabs.map((t) => [t.id, t.title, t.url, t.agent, t.loading, t.label, t.asleep, t.icon, t.sound, t.color, t.pinned, t.errors > 0])], () => {
     const groups = Map.groupBy(state.tabs.filter((t) => t.agent), (t) => t.group);
     const own = byProfile().filter((g) => !(people && g.p));
     const several = own.length > 1;
     const now = people ? null : own.find((g) => g.list.length && (g.p?.id ?? 'temporary') === state.profile) ?? own.findLast((g) => g.list.length);
     const plus = () => h('button', { class: 'add', 'aria-label': L('New tab'), title: window.pair.mac ? '⌘T' : 'Ctrl+T', onclick: () => cmd('new', {}) }, '+');
     return [
-      ...own.flatMap((g) => [several && g.p && bunch(g), ...g.list.map(drawTab), g === now && plus()]),
+      ...own.flatMap((g) => [(several || state.windows.length > 0) && g.p && bunch(g), ...g.list.map(drawTab), g === now && plus()]),
       !people && !now && plus(),
       ...[...groups].map(([g, list]) => {
         const shut = isFolded(g, list.length);
@@ -264,10 +330,11 @@ function show(next, ...content) {
   $('drop').className = next ?? '';
   $('url').setAttribute('aria-expanded', String(next === 'list'));
   const inline = next === 'offer';
-  const dialog = /^(panel|sketch)/.test(next ?? '') && !/menu|people/.test(next);
+  const dialog = /^(panel|sketch)/.test(next ?? '') && !/menu|people|translation/.test(next);
   $('veil').hidden = !next || inline;
   $('veil').className = dialog ? 'dim' : '';
   $('drop').setAttribute('role', dialog || next === 'panel people' ? 'dialog' : 'group');
+  $('drop').style.top = '';
   $('drop').style.left = next === 'panel people' ? `${Math.max(10, Math.min($('profile').getBoundingClientRect().left, innerWidth - $('drop').offsetWidth - 10))}px` : '';
   float(!!next && !inline);
   shifted = inline ? $('drop').offsetHeight : 0;
@@ -279,7 +346,7 @@ const hide = () => {
   if (state?.offer) drawOffer();
 };
 
-const actions = () => {
+const actions = (picked) => {
   const tab = state.tabs.find((t) => t.id === state.active);
   const web = !!tab?.url && !tab.agent;
   const key = (mac, other) => (window.pair.mac ? mac : other);
@@ -292,6 +359,7 @@ const actions = () => {
       [L('React components and profiler'), 'react'],
       [L('Reading view'), 'reader'],
       [L('Translate with Google'), 'translate'],
+      ...(picked ? [[L('Translate the selected text'), 'translateSelection']] : []),
       [L('Picture in picture'), 'pip'],
       [L('Toggle light / dark'), 'theme'],
       [L('Copy link without tracking'), 'copyClean'],
@@ -308,6 +376,10 @@ const actions = () => {
       state.profiles.length > 1 && [L('Show profiles side by side'), 'grid', { by: 'profiles' }],
       [L('New private tab'), 'privateTab', {}, key('⌘⇧N', 'Ctrl+Shift+N')],
       [tab?.pinned ? L('Unpin this tab') : L('Pin this tab'), 'pin'],
+      state.detachable && tab && !tab.agent && [L('Move to New Window'), 'moveTo'],
+      ...(tab && !tab.agent ? state.windows.map((w) => [L`Move to Window: ${w.title}`, 'moveTo', { window: w.id }]) : []),
+      ...(state.movable && state.profiles.some((p) => p.id === state.profile && p.tabs && !p.alone) ? [[L('Move Group to New Window'), 'moveGroup', { id: state.profile }]] : []),
+      ...(state.movable && state.profiles.some((p) => p.id === state.profile && p.tabs) ? state.windows.map((w) => [L`Move Group to Window: ${w.title}`, 'moveGroup', { id: state.profile, window: w.id }]) : []),
       [L('Put background tabs to sleep'), 'sleepNow'],
       [state.light ? L('Turn off the light grid') : L('Turn on the light grid'), 'light'],
       tab?.url && !tab.agent && [tab.keep ? L('Let this tab sleep') : L('Keep this tab running in the background'), 'keep'],
@@ -349,7 +421,9 @@ async function suggestFor(text) {
   const turn = (suggestFor.turn = (suggestFor.turn ?? 0) + 1);
   if (q.startsWith('>')) {
     const words = q.slice(1).toLowerCase().split(/\s+/).filter(Boolean);
-    items = actions().filter((a) => words.every((w) => `${a.kind} ${a.title}`.toLowerCase().includes(w)));
+    const picked = await cmd('selection');
+    if (turn !== suggestFor.turn) return;
+    items = actions(picked).filter((a) => words.every((w) => `${a.kind} ${a.title}`.toLowerCase().includes(w)));
   } else if (!q) items = [];
   else {
     const [found, extra] = await Promise.all([cmd('suggest', { text: q }), cmd('assist', { text: q })]);
@@ -395,6 +469,44 @@ function choose(i) {
 
 const field = (name, props = {}) => h('input', { name, 'aria-label': props.placeholder, autocomplete: 'off', spellcheck: 'false', ...props });
 const panel = (title, ...rest) => h('div', { class: 'panel' }, h('header', {}, h('h2', {}, title), h('button', { class: 'shut', 'aria-label': L('Close'), title: L('Close'), onclick: hide }, '×')), ...rest);
+function showTranslation({ text, x, y, top }) {
+  const said = h('p', { class: 'said', 'aria-live': 'polite' });
+  const from = h('p', { class: 'dim' });
+  const actions = h('div', { class: 'row' });
+  const action = (label, onclick) => h('button', { class: 'soft', type: 'button', onclick }, label);
+  const open = (target) => action(L('Open in Google Translate'), () => cmd('translateOpen', { text, target }).then(hide));
+  const place = () => {
+    const box = $('drop');
+    box.style.left = `${Math.max(10, Math.min(x, innerWidth - box.offsetWidth - 10))}px`;
+    box.style.top = `${Math.max(10, y + box.offsetHeight <= innerHeight - 10 ? y : top - box.offsetHeight - 8)}px`;
+  };
+  const ask = async () => {
+    said.textContent = L('Translating…');
+    from.textContent = '';
+    actions.replaceChildren();
+    place();
+    const r = (await cmd('translateText', { text }).catch(() => null)) ?? { error: 'failed' };
+    if (!said.isConnected) return;
+    const fallback = window.pairLang === 'vi' ? 'vi' : 'en';
+    if (r.error === 'long') said.textContent = L`The selection is too long, the limit is ${r.limit} characters. Select less text.`;
+    else if (r.error) {
+      said.textContent = L('Could not translate. Check the connection and try again.');
+      actions.replaceChildren(action(L('Try again'), ask), open(fallback));
+    } else {
+      said.textContent = r.text;
+      let language = r.source;
+      try {
+        language = new Intl.DisplayNames([fallback], { type: 'language' }).of(r.source) ?? r.source;
+      } catch {}
+      from.textContent = ['', 'auto', 'undefined'].includes(r.source) ? '' : L`From ${language}`;
+      actions.replaceChildren(action(L('Copy'), () => cmd('copyText', { text: r.text }).then(() => toast(L('Copied')))), open(r.target));
+    }
+    place();
+  };
+  show('panel translation', panel(L('Translation'), from, said, actions));
+  ask();
+}
+window.pair.on('translate', showTranslation);
 const saver = (name, after) => async (e) => {
   e.preventDefault();
   const form = e.currentTarget;
@@ -784,6 +896,7 @@ async function showSettings(open = section) {
     General: [
       row(L('Language'), L('The language of menus and buttons. Websites are not changed.'), choice(L('Language'), s.lang, [['system', L('Same as system')], ['en', 'English'], ['vi', 'Tiếng Việt']], set('lang'))),
       row(L('Appearance'), L('Also tells websites which one you prefer.'), choice(L('Appearance'), s.theme, [['system', L('Same as system')], ['light', L('Light')], ['dark', L('Dark')]], set('theme'))),
+      row(L('Translate icon on selected text'), L('Shows a button next to what you select. Nothing is sent until you click it.'), flip(L('Translate icon on selected text'), s.selectionIcon, set('selectionIcon'))),
       row(L('Search with'), L('Used by the address bar and the start page.'), choice(L('Search with'), s.engine, state.engines.map((e) => [e.id, e.name]), (id) => cmd('engine', { id }))),
       row(L('Default browser'), s.isDefault ? L('Links from other apps open here.') : L('Open links from other apps here.'), s.isDefault ? h('span', { class: 'pill good' }, L('In use')) : s.canBeDefault && button(L('Make default'), () => cmd('makeDefault').then(() => setTimeout(() => mode === 'panel settings' && showSettings(), 1500)))),
       h('div', { class: 'option' }, h('div', {}, h('b', {}, L('Downloads folder')), folder), button(L('Change'), () => cmd('downloadsTo').then((path) => (folder.textContent = path)))),
@@ -1115,7 +1228,6 @@ function draw() {
   const newest = state.picks[0]?.id ?? 0;
   const fresh = newest > lastPick && state.picks[0].state === 'draft';
   if (fresh) pane = 'picks';
-  if (fresh && !state.side && shown !== null) cmd('setting', { name: 'side', value: true });
   lastPick = Math.max(lastPick, newest);
   drawTabs();
   if (shown !== null && shown !== state.active && mode === 'list') hide();
@@ -1173,6 +1285,15 @@ for (const el of [$('url'), $('query')]) {
   });
 }
 window.addEventListener('blur', () => input().blur());
+let firstClick = false;
+$('url').addEventListener('pointerdown', (e) => (firstClick = !e.button && document.activeElement !== $('url')));
+$('url').addEventListener('mousedown', (e) => e.detail === 2 && $('url').setSelectionRange(0, 0));
+$('url').addEventListener('click', () => {
+  const untouched = $('url').value === readable(state.tabs.find((t) => t.id === state.active)?.url ?? '');
+  if (firstClick && untouched && $('url').selectionStart === $('url').selectionEnd) $('url').select();
+  firstClick = false;
+});
+$('url').addEventListener('focus', () => firstClick && $('url').setSelectionRange(0, 0));
 window.pair.onFocusUrl((text) => {
   if (text === 'cell') return void (freshen = true);
   if (!text && !$('start').hidden) return $('query').focus();
