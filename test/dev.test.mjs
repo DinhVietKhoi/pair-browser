@@ -107,9 +107,8 @@ test('a run from source reads the installed config, and keeps its flows with its
     for (const end = Date.now() + 20_000; !(ui && existsSync(join(dev, 'launch.json'))) && Date.now() < end; await sleep(200)) ui = (await fetch('http://127.0.0.1:9441/json/list').then((r) => r.json()).catch(() => [])).find((t) => t.url.includes('ui/index.html'));
     ws = new WebSocket(ui.webSocketDebuggerUrl);
     await new Promise((r) => (ws.onopen = r));
-    await sleep(1000);
     const reply = new Promise((r) => (ws.onmessage = (m) => r(JSON.parse(m.data).result.result.value)));
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { returnByValue: true, expression: 'state.profiles.map((p) => p.id)' } }));
+    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { returnByValue: true, awaitPromise: true, expression: `new Promise((done) => { const look = setInterval(() => { if (typeof state === 'undefined' || !state?.profiles) return; clearInterval(look); done(state.profiles.map((p) => p.id)); }, 50); })` } }));
     assert.ok((await reply).includes('fromInstalled'));
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [join(ROOT, 'src/mcp/server.mjs')], env: { ...env, PAIR_HOME: dev } }));
     const url = `http://localhost:${web.address().port}/`;
